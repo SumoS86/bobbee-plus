@@ -1,12 +1,12 @@
-Bobbee
+Bobbee+, which is built on Bobbee
 Copyright 2026 SumoS86
 
-Bobbee is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Bobbee+ is free software: you can redistribute it and/or modify it under the terms of the GNU General
 Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
 option) any later version. See the LICENSE file.
 
-Bobbee is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+Bobbee+ is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
 warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
-Third-party software that Bobbee includes or links, with its licence, is listed in
+Third-party software that Bobbee+ includes or links, with its licence, is listed in
 app/src/main/assets/licenses/THIRD_PARTY_NOTICES.txt.

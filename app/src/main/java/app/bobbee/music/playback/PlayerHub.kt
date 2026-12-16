@@ -88,6 +88,7 @@ class PlayerHub(
     private val history: HistoryRepository,
     private val settings: SettingsRepository,
     private val lyricsRepo: app.bobbee.music.lyrics.LyricsRepository,
+    private val onlineLibrary: app.bobbee.music.online.OnlineLibrary,
     /** Hidden songs and artists: shuffling leaves them out (see [app.bobbee.music.data.HiddenSet]). */
     private val hidden: StateFlow<app.bobbee.music.data.HiddenSet> = MutableStateFlow(app.bobbee.music.data.HiddenSet()),
 ) {
@@ -140,11 +141,12 @@ class PlayerHub(
     }
 
     val player: ExoPlayer = ExoPlayer.Builder(context, renderers)
+        // Files as always; songs from the YouTube page are resolved to their stream as they load (see Online).
+        .setMediaSourceFactory(app.bobbee.music.online.Online.mediaSourceFactory(context))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
             true,
         )
-        .setMediaSourceFactory(songSources(context))
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .build()
@@ -205,18 +207,236 @@ class PlayerHub(
     private val _lyrics = MutableStateFlow(LyricsState())
     val lyrics: StateFlow<LyricsState> = _lyrics.asStateFlow()
 
+    /** True after the mini player was swiped away; cleared as soon as anything plays again. */
+    private val _onlineProblems = kotlinx.coroutines.flow.MutableSharedFlow<app.bobbee.music.online.OnlineProblem>(extraBufferCapacity = 1)
+
+    /** Songs from the YouTube page that couldn't play, and why, for the app to say so. */
+    val onlineProblems: kotlinx.coroutines.flow.SharedFlow<app.bobbee.music.online.OnlineProblem> = _onlineProblems
+
     /** Puts a speed change made while paused into effect, once the change has settled (see the settings collector). */
     private var speedSettle: Job? = null
 
+    /** While a song from the YouTube page waits for the network (see [watchOffline]). */
+    private var offlineWait: Job? = null
+
     /**
-     * Prepares the current song again if the player has stopped (idle: stopped, or after an error), so playing it
-     * starts it loading. Every way of playing comes here (see onPlayWhenReadyChanged).
+     * A song from the YouTube page that lost the network waits where it was for the network to come back, and plays
+     * on by itself when it does (see StreamRetry), as long as that's soon. After [OFFLINE_RESUME_MS] of silence without
+     * a network it's paused instead, still ready to play with one tap, so sound never starts by itself long after it
+     * stopped; and the app says why. Paused by anyone meanwhile, it stays paused.
      */
-    private fun loadAgain() {
-        if (needsPrepare(player.mediaItemCount, player.playbackState == Player.STATE_IDLE)) player.prepare()
+    private fun watchOffline() {
+        val waiting = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+            currentPath()?.let(app.bobbee.music.online.Online::isOnline) == true
+        if (!waiting) {
+            offlineWait?.cancel()
+            offlineWait = null
+            return
+        }
+        if (offlineWait?.isActive == true) return
+        offlineWait = scope.launch {
+            val since = android.os.SystemClock.uptimeMillis()
+            while (isActive) {
+                delay(1_000)
+                val now = android.os.SystemClock.uptimeMillis()
+                // Only for want of a network, this song's own: a slow one that's still loading is waited for.
+                val id = currentPath()?.let(app.bobbee.music.online.Online::videoId)
+                val offline = id != null && now - app.bobbee.music.online.StreamRetry.offlineAt(id) < OFFLINE_RECENT_MS
+                if (now - since >= OFFLINE_RESUME_MS && offline) {
+                    pause()
+                    _onlineProblems.tryEmit(app.bobbee.music.online.OnlineProblem.Offline)
+                    break
+                }
+            }
+        }
     }
 
-    /** True after the mini player was swiped away; cleared as soon as anything plays again. */
+    /** Waiting for a network to come back, to load the paused song from the YouTube page again (see [waitForNetwork]). */
+    private var networkWait: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** Whether the playback service (and with it the media session) is running (see [sessionStarted]). */
+    private var sessionOpen = false
+
+    /**
+     * Loads the paused song from the YouTube page again, still paused, as soon as a network comes back, so one tap then
+     * plays it at once (see [loadAgain]). A network that's there already (but failing) doesn't count: only one that
+     * comes after. Nor does one that's blocked for Bobbee (by an always-on VPN that blocks connections without it,
+     * while it reconnects, by Data Saver, or by a firewall) until it's unblocked: loading on it would fail at once, and
+     * so on round. Only while the playback service runs: with the app swiped away, nothing loads in the background.
+     */
+    private fun waitForNetwork() {
+        if (networkWait != null || !sessionOpen) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        // None, too, while the network there is blocked for Bobbee.
+        val there = cm.activeNetwork
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            // Told after each network comes (from Android 10, before which Bobbee doesn't run), and whenever it's
+            // blocked or unblocked for Bobbee since.
+            override fun onBlockedStatusChanged(network: android.net.Network, blocked: Boolean) {
+                if (blocked || network == there) return
+                val self = this
+                scope.launch {
+                    if (networkWait !== self) return@launch
+                    stopWaitingForNetwork()
+                    if (currentVideoId() == null) return@launch
+                    // A network that has only just come can fail a first try (see StreamRetry.settling).
+                    app.bobbee.music.online.StreamRetry.settling()
+                    loadAgain(online = true)
+                }
+            }
+        }
+        networkWait = callback
+        runCatching { cm.registerDefaultNetworkCallback(callback) }.onFailure { networkWait = null }
+    }
+
+    private fun stopWaitingForNetwork() {
+        val callback = networkWait ?: return
+        networkWait = null
+        runCatching { context.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+    }
+
+    /** The playback service started: a song that stopped loading while paused offline is waited for again. */
+    fun sessionStarted() {
+        sessionOpen = true
+        val error = player.playerError
+        val stuck = currentVideoId()?.let { gaveUp(it) } == true ||
+            (player.playbackState == Player.STATE_IDLE && error != null && isQuietError(error))
+        if (stuck) waitForNetwork()
+    }
+
+    /** The playback service stopped (the app was swiped away while paused, say): nothing waits for a network any more. */
+    fun sessionEnded() {
+        sessionOpen = false
+        stopWaitingForNetwork()
+    }
+
+    private fun currentVideoId(): String? = currentPath()?.let(app.bobbee.music.online.Online::videoId)
+
+    // Songs from the YouTube page whose load in this player gave up while paused, for want of a network, until they're
+    // loaded again (see StreamRetry.gaveUp). Only this player's: the crossfade's tail player loads the same songs by the
+    // same rules, and its give-ups say nothing about this player's loads. Touched on the main thread only.
+    private val givenUp = HashSet<String>()
+
+    // The YouTube song the player was on until the last song change (see keepGiveUps).
+    private var outgoingVideoId: String? = null
+
+    /** Whether [videoId]'s load in this player gave up while paused and hasn't been started again since. */
+    private fun gaveUp(videoId: String): Boolean = videoId in givenUp
+
+    /** The YouTube songs the player would load ahead after the current one: the next two in play order. */
+    private fun upcomingVideoIds(): List<String> {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val ids = ArrayList<String>(2)
+        var i = player.currentMediaItemIndex
+        repeat(2) {
+            i = timeline.getNextWindowIndex(i, player.repeatMode, player.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET) return ids
+            app.bobbee.music.online.Online.videoId(parseId(player.getMediaItemAt(i).mediaId).second)?.let(ids::add)
+        }
+        return ids
+    }
+
+    /**
+     * Whether [error] is only a YouTube song losing its network while paused (see [waitForNetwork]). Nobody is waiting
+     * for sound, so the notification, the lock screen and the system controls show the song paused, not failed (see
+     * PlaybackService). That includes a load that gave up while paused and only comes out once play is pressed (see
+     * [gaveUp]): it's loaded again then (see onPlayerError), with no message.
+     */
+    fun isQuietError(error: androidx.media3.common.PlaybackException): Boolean {
+        if (!app.bobbee.music.online.StreamRetry.isNetwork(error)) return false
+        val id = currentVideoId() ?: return false
+        return !player.playWhenReady || gaveUp(id)
+    }
+
+    /**
+     * Starts loading the current song again if it has stopped: idle (stopped, or after an error), or with a load from
+     * the YouTube page that gave up while paused (see [gaveUp]). The player keeps such a load's error to
+     * itself until what it has loaded runs out, and won't load any more meanwhile; a seek drops it and loads afresh
+     * from where the song is (a millisecond on, as a seek to exactly where it is is ignored), but only with a network
+     * ([online]): without one, the seek would only throw away what's loaded, so that plays first, and the song is
+     * prepared again when it runs out (see onPlayerError). Paused, it stays paused. Every way of playing comes here
+     * (see onPlayWhenReadyChanged), as does a network coming back.
+     */
+    private fun loadAgain(online: Boolean = usableNetwork()): Boolean {
+        val id = currentVideoId()
+        val given = id != null && gaveUp(id)
+        when (reloadFor(player.mediaItemCount, player.playbackState == Player.STATE_IDLE, given, online)) {
+            Reload.PREPARE -> player.prepare()
+            Reload.SEEK -> player.seekTo(player.currentMediaItemIndex, player.currentPosition + 1)
+            Reload.NOTHING -> return false
+        }
+        id?.let(givenUp::remove)
+        // Loading again: playing, it keeps trying by itself; paused, a load that gives up again waits again.
+        stopWaitingForNetwork()
+        return true
+    }
+
+    /**
+     * Whether loading the current song again can be expected to work: there's a network Bobbee may use, and if the song
+     * failed for want of one, a network has come since (see [networkSince] and [reloadOnline]). A network can be there and
+     * carry nothing (a VPN's tunnel reconnecting, Wi-Fi without internet); a seek then would only throw away what's
+     * loaded (see loadAgain), so what's loaded plays first, and the song is loaded again when it runs out (see
+     * onPlayerError).
+     */
+    private fun usableNetwork(): Boolean = reloadOnline(
+        hasNetwork(),
+        currentVideoId()?.let(app.bobbee.music.online.StreamRetry::offlineAt) ?: 0L,
+        networkSince,
+    )
+
+    // When (uptime) a network last came for Bobbee: a new one, one unblocked for it, or one found to reach the internet
+    // (see watchNetworks). Main thread.
+    private var networkSince = 0L
+
+    /** Notes when a network comes for Bobbee (see [networkSince]), for as long as the app runs. */
+    private fun watchNetworks() {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            private var validated: android.net.Network? = null
+
+            // Told after each network comes (from Android 10), and whenever it's blocked or unblocked for Bobbee since.
+            override fun onBlockedStatusChanged(network: android.net.Network, blocked: Boolean) {
+                if (!blocked) came()
+            }
+
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                val reaches = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (reaches && validated != network) came()
+                validated = if (reaches) network else null
+            }
+
+            private fun came() {
+                val at = android.os.SystemClock.uptimeMillis()
+                scope.launch { networkSince = maxOf(networkSince, at) }
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
+    }
+
+    /** Whether there's a network Bobbee may use (none while it's blocked for Bobbee, either; see [waitForNetwork]). */
+    private fun hasNetwork(): Boolean =
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.let { it.activeNetwork != null } ?: true
+
+    /** Tries the current song again after an error, from where it stopped. */
+    fun retry() {
+        app.bobbee.music.online.StreamRetry.wanted = true
+        if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+            // Prepared again from where it stopped, said outright rather than left to the source.
+            player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+        }
+        loadAgain()
+        player.play()
+    }
+
+    /** Moves on past a song that couldn't play. After an error the player waits, so it's started again too. */
+    fun skipProblem() {
+        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+        markStartedByUser()
+        player.prepare()
+        player.play()
+    }
+
     private val _miniHidden = MutableStateFlow(false)
     val miniHidden: StateFlow<Boolean> = _miniHidden.asStateFlow()
     private var playingBeforeDismiss = false
@@ -238,6 +458,25 @@ class PlayerHub(
     private var pausedByMute = false
 
     init {
+        // A queue put back paused at start doesn't keep trying a lost network either (see StreamRetry).
+        app.bobbee.music.online.StreamRetry.wanted = player.playWhenReady
+        // A load that gave up while paused: wait for a network to load it again (the player says nothing until what it
+        // has runs out, but its load events say so at once). Play pressed just as it gave up: load it again now.
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onLoadError(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                val uri = loadEventInfo.dataSpec.uri
+                if (!app.bobbee.music.online.StreamRetry.gaveUp(uri.scheme == app.bobbee.music.online.Online.SCHEME, error, wasCanceled)) return
+                val id = uri.lastPathSegment ?: return
+                givenUp += id
+                if (id == currentVideoId()) { if (player.playWhenReady) loadAgain() else waitForNetwork() }
+            }
+        })
         player.addListener(object : Player.Listener {
             /** The queue's songs or their order changed in the events being told now. */
             private var queueChanged = false
@@ -257,6 +496,7 @@ class PlayerHub(
                 val rebuild = queueChanged
                 queueChanged = false
                 syncState(rebuildQueue = rebuild)
+                watchOffline()
             }
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -264,6 +504,15 @@ class PlayerHub(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Another song waits for the network from now, not from when the last one began to (see watchOffline).
+                offlineWait?.cancel()
+                offlineWait = null
+                // Give-ups of songs whose loads are gone now are forgotten (see keepGiveUps).
+                val current = currentVideoId()
+                givenUp.retainAll(keepGiveUps(current, upcomingVideoIds(), outgoingVideoId))
+                outgoingVideoId = current
+                // On to a song whose load (ahead of time) gave up while paused: load it again before it runs out.
+                if (currentVideoId()?.let { gaveUp(it) } == true) loadAgain()
                 // A song running on by itself comes with its position freshly worked out; any other change (a skip, a
                 // new queue) is masked here before the player's thread has worked anything out.
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
@@ -300,6 +549,7 @@ class PlayerHub(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                app.bobbee.music.online.StreamRetry.wanted = playWhenReady
                 if (playWhenReady) {
                     _miniHidden.value = false
                     pausedByMute = false
@@ -308,6 +558,24 @@ class PlayerHub(
                 }
                 pausedByNoisy = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
                 if (!playWhenReady) persistSoon()
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // A song from the YouTube page that couldn't play: say why (see OnlineProblem).
+                val path = currentPath() ?: return
+                if (app.bobbee.music.online.Online.isOnline(path)) {
+                    // Paused and without a network, it stopped trying (see StreamRetry): it's loaded again when a
+                    // network comes back (or play is pressed), still paused. Nobody is waiting for sound, so no message.
+                    // Played meanwhile (or played on into a song whose load gave up ahead of time), it's loaded again
+                    // now, and keeps trying as any playing song does.
+                    if (isQuietError(error)) {
+                        if (player.playWhenReady) loadAgain() else waitForNetwork()
+                        return
+                    }
+                    // Stopped, so the buttons show Play; Retry and Skip start it again.
+                    player.pause()
+                    _onlineProblems.tryEmit(app.bobbee.music.online.OnlineProblem.of(error))
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -349,6 +617,15 @@ class PlayerHub(
                     }
                 }
                 fx.apply(s.eqEnabled, s.eqBands, s.loudnessDb, s.preciseEq)
+                app.bobbee.music.online.Online.quality = s.youtubeQuality
+                if (app.bobbee.music.online.Online.enabled != s.pageYoutube) {
+                    app.bobbee.music.online.Online.enabled = s.pageYoutube
+                    // Switched off: songs from the YouTube page leave the queue, so nothing more is fetched for them.
+                    if (!s.pageYoutube) {
+                        removeOnline()
+                        app.bobbee.music.online.OnlineSearch.clear()
+                    }
+                }
                 sound = sound.copy(
                     fadePlayPause = s.fadePlayPause,
                     fadeBetweenMs = s.fadeBetweenSeconds * 1000,
@@ -397,6 +674,7 @@ class PlayerHub(
         registerHeadphoneResume()
         registerMuteWatch()
         watchFailures()
+        watchNetworks()
     }
 
     // ---------------------------------------------------------------- state
@@ -448,10 +726,11 @@ class PlayerHub(
         if (changed) syncState(rebuildQueue = true)
     }
 
-    /** The track for [path], from the library. */
-    private fun lookup(path: String): Track? = library.value.byPath[path]
+    /** The track for [path]: from the library, or a song from the YouTube page (see OnlineCatalog). */
+    private fun lookup(path: String): Track? =
+        library.value.byPath[path] ?: app.bobbee.music.online.OnlineCatalog[path]?.let { app.bobbee.music.online.Online.track(it) }
 
-    /** Consecutive songs of one album. */
+    /** Consecutive songs of one album (online songs have no album, so they never are). */
     private fun sameAlbum(a: Track?, b: Track?) = a != null && b != null && a.albumId >= 0 && a.albumId == b.albumId
 
     private fun buildQueue(): List<QueueEntry> {
@@ -481,6 +760,25 @@ class PlayerHub(
     }
 
     private fun Track.toItem(uid: Int): MediaItem {
+        val videoId = app.bobbee.music.online.Online.videoId(path)
+        if (videoId != null) {
+            // A song from the YouTube page: a stable address the player resolves as it loads, and its thumbnail as artwork.
+            return MediaItem.Builder()
+                .setMediaId("$uid:$path")
+                .setUri(app.bobbee.music.online.Online.uriFor(videoId))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(artist)
+                        .setDurationMs(durationMs.takeIf { it > 0 })
+                        .setArtworkUri(
+                            app.bobbee.music.online.OnlineCatalog[path]?.thumbUrl
+                                ?.let { Uri.parse(app.bobbee.music.online.Online.sized(it, app.bobbee.music.online.Online.PLAYER_PX)) },
+                        )
+                        .build(),
+                )
+                .build()
+        }
         val art = Uri.Builder().scheme(ART_SCHEME).authority("art")
             .appendQueryParameter("album", albumId.toString())
             .appendQueryParameter("track", uri.toString())
@@ -504,6 +802,7 @@ class PlayerHub(
     // ---------------------------------------------------------------- transport
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false) {
+        @Suppress("NAME_SHADOWING") val tracks = app.bobbee.music.download.Plus.preferLocal(tracks, library.value) // Bobbee+
         if (tracks.isEmpty()) return
         // Shuffling is Bobbee's pick, so hidden songs stay out; played in order, a list plays as it is.
         val list = if (shuffle) hidden.value.filter(tracks).shuffled() else tracks
@@ -553,15 +852,35 @@ class PlayerHub(
         playTracks(order)
     }
 
+    /** Takes every song from the YouTube page out of the queue (the page was switched off). */
+    private fun removeOnline() {
+        for (i in player.mediaItemCount - 1 downTo 0) {
+            if (app.bobbee.music.online.Online.isOnline(parseId(player.getMediaItemAt(i).mediaId).second)) player.removeMediaItem(i)
+        }
+    }
+
+    /** Plays songs from the YouTube page, from [startIndex]. */
+    fun playOnline(items: List<app.bobbee.music.online.OnlineItem>, startIndex: Int = 0) {
+        app.bobbee.music.online.OnlineCatalog.addAll(items)
+        playTracks(items.map { app.bobbee.music.online.Online.track(it) }, startIndex)
+    }
+
     /**
-     * Plays a saved queue: its songs that are still in the library. [index] is the one to start at; if it's gone, it
-     * starts at the top.
+     * Plays a saved queue: its songs from the library, and, while the YouTube page is on, its songs from there, from
+     * their kept details. [index] is the one to start at; if it's gone, it starts at the top.
      */
     fun playPaths(paths: List<String>, index: Int) {
-        val lib = library.value.byPath
-        val picked = paths.withIndex().mapNotNull { (i, p) -> lib[p]?.let { i to it } }
-        if (picked.isEmpty()) return
-        playTracks(picked.map { it.second }, picked.indexOfFirst { it.first == index }.coerceAtLeast(0))
+        scope.launch {
+            val onlineOn = settings.settings.value.pageYoutube
+            if (onlineOn && paths.any(app.bobbee.music.online.Online::isOnline)) onlineLibrary.load(paths)
+            val lib = library.value.byPath
+            val picked = paths.withIndex().mapNotNull { (i, p) ->
+                val t = lib[p] ?: if (onlineOn) app.bobbee.music.online.OnlineCatalog[p]?.let { app.bobbee.music.online.Online.track(it) } else null
+                t?.let { i to it }
+            }
+            if (picked.isEmpty()) return@launch
+            playTracks(picked.map { it.second }, picked.indexOfFirst { it.first == index }.coerceAtLeast(0))
+        }
     }
 
     fun togglePlay() {
@@ -583,7 +902,9 @@ class PlayerHub(
             library.value.tracks.takeIf { it.isNotEmpty() }?.let { playTracks(it, shuffle = true) }
             return
         }
-        // A stopped song loads again (see loadAgain).
+        // Wanted before anything loads, so a load that fails at once keeps trying (see StreamRetry); a stopped song
+        // loads again (see loadAgain).
+        app.bobbee.music.online.StreamRetry.wanted = true
         loadAgain()
         // Finished, or paused at the very end of the last track (a restored queue can be): start again from the top.
         val atEnd = !player.hasNextMediaItem() && player.duration > 0 && player.currentPosition >= player.duration - 1000
@@ -835,6 +1156,7 @@ class PlayerHub(
     fun playLast(tracks: List<Track>): List<Int> = insertAt(player.mediaItemCount, tracks, markInserted = false)
 
     private fun insertAt(index: Int, tracks: List<Track>, markInserted: Boolean): List<Int> {
+        @Suppress("NAME_SHADOWING") val tracks = app.bobbee.music.download.Plus.preferLocal(tracks, library.value) // Bobbee+
         if (tracks.isEmpty()) return emptyList()
         if (player.mediaItemCount == 0) {
             playTracks(tracks)
@@ -931,6 +1253,7 @@ class PlayerHub(
     private fun tickListen(ms: Long) {
         val track = _state.value.current ?: return
         if (counted) return
+        val online = app.bobbee.music.online.Online.isOnline(track.path)
         // A file opened from another app isn't in the library, so it stays out of History too.
         if (track.isExternal) return
         listenedMs += ms
@@ -939,7 +1262,15 @@ class PlayerHub(
         val needed = minOf(dur * pct / 100, 4 * 60_000L).coerceAtLeast(10_000L)
         if (listenedMs >= needed) {
             counted = true
-            history.recordListen(track.path)
+            // Songs from the YouTube page go in the page's own history, and stay out of the listens and stats of your own
+            // music unless that's been turned on.
+            if (online && settings.settings.value.youtubeHistory) onlineLibrary.recordPlay(track.path)
+            if (!online) history.recordListen(track.path)
+            else if (settings.settings.value.youtubeCountPlays) {
+                // History lists it from its kept details.
+                onlineLibrary.keep(track.path)
+                history.recordListen(track.path)
+            }
         }
     }
 
@@ -1030,6 +1361,11 @@ class PlayerHub(
                         inserted = q.withIndex().filter { it.value.inserted }.map { it.index }.toSet(),
                     ),
                 )
+                // Songs from the YouTube page are kept in the database while they're queued, so the queue can come back.
+                onlineLibrary.rememberQueued(
+                    q.map { it.track.path }.filter(app.bobbee.music.online.Online::isOnline).distinct()
+                        .mapNotNull { app.bobbee.music.online.OnlineCatalog[it] },
+                )
             }
         }
     }
@@ -1041,11 +1377,21 @@ class PlayerHub(
         }
         val saved = settings.loadPlayback()
         if (saved != null) {
+            // The settings as saved, not the defaults the flow starts with: whether online songs may come back.
+            val onlineOn = settings.current().pageYoutube
+            if (onlineOn) {
+                app.bobbee.music.online.Online.enabled = true
+                onlineLibrary.load(saved.paths)
+            }
             val items = ArrayList<MediaItem>()
             val kept = ArrayList<Int>()
-            // Songs no longer in the library are left out.
-            saved.paths.forEachIndexed { i, p ->
-                val t = lib.byPath[p] ?: return@forEachIndexed
+            val plan = app.bobbee.music.online.Online.restorable(
+                saved.paths,
+                library = { lib.byPath[it] },
+                online = { p -> app.bobbee.music.online.OnlineCatalog[p]?.let { app.bobbee.music.online.Online.track(it) } },
+                onlineOn = onlineOn,
+            )
+            plan.forEach { (i, t) ->
                 kept += i
                 val uid = nextUid++
                 if (i in saved.inserted) inserted += uid
@@ -1082,6 +1428,7 @@ class PlayerHub(
     private fun watchFailures() {
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (app.bobbee.music.online.Online.isOnline(currentPath() ?: return)) return // Bobbee+
                 if (!player.playWhenReady) return
                 if (!PlayFailures.unreadable(error.errorCode)) {
                     pause()
@@ -1163,6 +1510,13 @@ class PlayerHub(
         private const val SKIP_FADE_OUT_MS = 90L
         private const val SKIP_FADE_IN_MS = 160L
         const val ART_SCHEME = "bobbee"
+        /**
+         * How long a song from the YouTube page may wait in silence for the network before it's paused rather than left
+         * to play on by itself when the network comes back.
+         */
+        const val OFFLINE_RESUME_MS = 180_000L
+        /** How recently a load must have failed for want of a network for a wait to count as one. */
+        private const val OFFLINE_RECENT_MS = 10_000L
         /** How long the speed must stay put, while paused, before it's put into effect. */
         private const val SPEED_SETTLE_MS = 150L
     }
@@ -1235,5 +1589,46 @@ internal fun carryCapMs(bufferUs: Long, speed: Float): Long {
 /** How late the player can be to wake before its position stops being carried on. */
 internal const val CARRY_LEEWAY_MS = 200L
 
-/** Whether [PlayerHub.loadAgain] prepares the current song: there's a queue ([items]) and the player is [idle]. */
-internal fun needsPrepare(items: Int, idle: Boolean): Boolean = items > 0 && idle
+/** How [PlayerHub.loadAgain] starts a stopped song loading again (see [reloadFor]). */
+internal enum class Reload { PREPARE, SEEK, NOTHING }
+
+/**
+ * Whether a song can be loaded again: there's a network ([hasNetwork]), and if the song's load failed for want of one
+ * (at [failedAt], uptime; 0 if never), a network has come since ([networkSince]), or within [NETWORK_GRACE_MS] before.
+ * A network that was there all along may still carry nothing, however long ago it failed.
+ */
+internal fun reloadOnline(hasNetwork: Boolean, failedAt: Long, networkSince: Long): Boolean =
+    hasNetwork && (failedAt == 0L || networkSince > failedAt - NETWORK_GRACE_MS)
+
+/**
+ * How long before a load failed a network may have come and still count as coming after it (see [reloadOnline]): as a
+ * VPN moves to a new network, a load can be cut by the old one going just after the new one comes.
+ */
+internal const val NETWORK_GRACE_MS = 2_000L
+
+/**
+ * Which songs' give-ups (see PlayerHub.gaveUp) still stand once the player has moved from [outgoing] to [current]: the
+ * current song's, as a skip into the song loaded ahead goes on with that load, given up or not; and those of the songs
+ * it loads ahead from there ([upcoming]), which may already be loading. Not the song it moved from, unless it's the
+ * same song again (repeat one): the player let that load go. Any other song's load is gone too (one loaded ahead of a
+ * song skipped past): loaded afresh if it comes round again, a stale give-up would only reload it.
+ */
+internal fun keepGiveUps(current: String?, upcoming: List<String>, outgoing: String?): Set<String> = buildSet {
+    addAll(upcoming)
+    if (outgoing != current) outgoing?.let(::remove)
+    current?.let(::add)
+}
+
+/**
+ * How a stopped song starts loading again, given the queue's [items], whether the player is [idle] (stopped, or after
+ * an error), whether the current song's load [gaveUp] while paused, and whether there's a network ([online]): idle,
+ * it's prepared; given up, a seek drops the load's hidden error, though only with a network (without one it would only
+ * throw away what's loaded, which plays first, and the error then comes out and it's prepared); anything else is
+ * loading, or loaded, already.
+ */
+internal fun reloadFor(items: Int, idle: Boolean, gaveUp: Boolean, online: Boolean): Reload = when {
+    items == 0 -> Reload.NOTHING
+    idle -> Reload.PREPARE
+    gaveUp && online -> Reload.SEEK
+    else -> Reload.NOTHING
+}

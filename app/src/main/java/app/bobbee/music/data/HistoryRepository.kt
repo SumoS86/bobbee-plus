@@ -39,6 +39,22 @@ internal fun rank(counts: List<Pair<Track, Int>>): List<RankedTrack> =
         .sortedByDescending { it.count }
 
 /**
+ * Which listens History shows, chosen with its two tags: your own music's, the YouTube page's (counted when Settings ›
+ * YouTube › Count plays in History is on), or both. One is always on: turning off the last one turns the other on.
+ */
+enum class HistorySources(val yourMusic: Boolean, val youtube: Boolean) {
+    Both(true, true), YourMusic(true, false), YouTube(false, true);
+
+    /** The "Your music" tag tapped. */
+    fun toggleYourMusic(): HistorySources = if (yourMusic) YouTube else Both
+
+    /** The "YouTube" tag tapped. */
+    fun toggleYoutube(): HistorySources = if (youtube) YourMusic else Both
+
+    fun shows(path: String): Boolean = if (app.bobbee.music.online.Online.isOnline(path)) youtube else yourMusic
+}
+
+/**
  * [playlists] with each count taken from the songs its page lists: the ones in the library now. A song whose file was
  * deleted, moved or left out keeps its row, so it comes back if the file does or is relinked, but it isn't counted.
  */
@@ -47,6 +63,13 @@ internal fun withLiveCounts(playlists: List<PlaylistWithCount>, items: List<Play
     for (i in items) if (library.byPath[i.path] != null) live.merge(i.playlistId, 1, Int::plus)
     return playlists.map { p -> (live[p.id] ?: 0).let { n -> if (n == p.count) p else p.copy(count = n) } }
 }
+
+/**
+ * A playlist's page: each of its [items] (in their order) whose song is in the library now, with that song. Bobbee+:
+ * pulled out of [HistoryRepository.playlistTracks] so a test can hold [withLiveCounts] to exactly what the page lists.
+ */
+internal fun playlistPage(items: List<PlaylistItemEntity>, library: Library): List<Pair<PlaylistItemEntity, Track>> =
+    items.mapNotNull { i -> library.byPath[i.path]?.let { i to it } }
 
 /**
  * Each vibe's songs as its page lists them: the ones in the library now, in the order they were tagged, each once (two
@@ -73,6 +96,8 @@ class HistoryRepository(
     private val library: StateFlow<Library>,
     /** Hidden songs and artists, left out of mixes, smart playlists and lost memories (see [HiddenSet]). */
     private val hidden: StateFlow<HiddenSet> = kotlinx.coroutines.flow.MutableStateFlow(HiddenSet()),
+    /** Kept songs from the YouTube page that listens refer to, by path (see OnlineLibrary.listened). */
+    private val onlineTracks: Flow<Map<String, Track>> = kotlinx.coroutines.flow.flowOf(emptyMap()),
     /** Called before a vibe is taken off songs, with their paths (see [VibeNotes]). */
     private val takingOff: suspend (paths: List<String>, vibe: String) -> Unit = { _, _ -> },
 ) {
@@ -92,17 +117,29 @@ class HistoryRepository(
         rows.mapNotNull { r -> lib.byPath[r.path]?.let { Listen(r.id, it, r.timestamp) } }
     }
 
-    /** History's days, newest first. */
-    val days: Flow<List<DayGroup>> = recentListens.map { byDay(it) }.flowOn(Dispatchers.Default)
+    /** Your music's listens and the YouTube page's counted ones (those whose songs are kept), newest first. */
+    private val allListens: Flow<List<Listen>> = combine(db.listens().recent(2000), library, onlineTracks) { rows, lib, online ->
+        rows.mapNotNull { r -> (lib.byPath[r.path] ?: online[r.path])?.let { Listen(r.id, it, r.timestamp) } }
+    }
+
+    /** History's days, with the listens of [sources] only, so each day's count and time are theirs. */
+    fun days(sources: HistorySources): Flow<List<DayGroup>> =
+        allListens.map { all -> byDay(all.filter { sources.shows(it.track.path) }) }.flowOn(Dispatchers.Default)
+
+    /** Whether History holds any YouTube listens it can show; its tags appear only then. */
+    val hasYoutubeListens: Flow<Boolean> = db.listens().anyOnline()
 
     /** Distinct tracks in the order they were last heard. */
     val recentTracks: Flow<List<Track>> = recentListens.map { list -> list.map { it.track }.distinctBy { it.path }.take(20) }
 
-    /** The most played of [range]. */
-    fun top(range: StatsRange, limit: Int = 100): Flow<List<RankedTrack>> {
+    /** The most played of [range], from the listens of [sources] (your own music unless said). */
+    fun top(range: StatsRange, limit: Int = 100, sources: HistorySources = HistorySources.YourMusic): Flow<List<RankedTrack>> {
         val from = range.days?.let { System.currentTimeMillis() - TimeUnit.DAYS.toMillis(it) } ?: 0L
-        val rows = db.listens().topOf(from, own = true, youtube = false, limit = limit)
-        return combine(rows, library) { r, lib -> rank(r.mapNotNull { c -> lib.byPath[c.path]?.let { it to c.count } }) }
+        val rows = db.listens().topOf(from, sources.yourMusic, sources.youtube, limit)
+        val online = if (sources.youtube) onlineTracks else kotlinx.coroutines.flow.flowOf(emptyMap())
+        return combine(rows, library, online) { r, lib, o ->
+            rank(r.mapNotNull { c -> (lib.byPath[c.path] ?: o[c.path])?.let { it to c.count } })
+        }
     }
 
     /** What you were listening to this week one (or more) years ago. */
@@ -219,7 +256,7 @@ class HistoryRepository(
     }.flowOn(Dispatchers.Default)
 
     fun playlistTracks(id: Long): Flow<List<Pair<PlaylistItemEntity, Track>>> =
-        combine(db.playlists().items(id), library) { items, lib -> items.mapNotNull { i -> lib.byPath[i.path]?.let { i to it } } }
+        combine(db.playlists().items(id), library) { items, lib -> playlistPage(items, lib) }
 
     /** Every playlist's tracks, in order. */
     val playlistTracksAll: Flow<Map<Long, List<Track>>> = combine(db.playlists().allItems(), library) { items, lib ->

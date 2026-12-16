@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.bobbee.music.data.HistorySources
 import app.bobbee.music.data.StatsRange
 import app.bobbee.music.data.formatLongDuration
 import app.bobbee.music.ui.LocalActions
@@ -65,8 +66,14 @@ fun HistoryScreen() {
     val actions = LocalActions.current
     var tab by rememberSaveable { mutableStateOf(HistoryTab.Listens) }
     var range by rememberSaveable { mutableStateOf(StatsRange.Month) }
-    val days by graph.history.days.collectAsState(initial = emptyList())
-    val top by remember(range) { graph.history.top(range) }.collectAsState(initial = emptyList())
+    val settings by graph.settings.settings.collectAsStateWithLifecycle()
+    // YouTube listens (counted when Settings › YouTube › Count plays in History is on) show only while the page is on,
+    // with two tags to choose whose history shows; with none, there's nothing to choose.
+    val hasYoutube by graph.history.hasYoutubeListens.collectAsStateWithLifecycle(false)
+    val tags = settings.pageYoutube && hasYoutube
+    val sources = if (tags) settings.historySources else HistorySources.YourMusic
+    val days by remember(sources) { graph.history.days(sources) }.collectAsState(initial = emptyList())
+    val top by remember(range, sources) { graph.history.top(range, sources = sources) }.collectAsState(initial = emptyList())
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Spacer(Modifier.height(16.dp))
@@ -78,12 +85,16 @@ fun HistoryScreen() {
             }
         }
         HistoryTabs(tab) { tab = it }
+        if (tags) {
+            SourceChips(sources) { s -> graph.settings.update { it.copy(historySources = s) } }
+            Spacer(Modifier.height(if (tab == HistoryTab.Top) 8.dp else 4.dp))
+        }
         when (tab) {
             HistoryTab.Listens -> {
                 if (days.isEmpty()) {
                     EmptyState("No listens yet", "A listen is counted once you've heard enough of a track. You can change how much in Settings.")
                 } else {
-                    Listens(days)
+                    Listens(days, youtubeTag = tags)
                 }
             }
             HistoryTab.Top -> {
@@ -91,7 +102,7 @@ fun HistoryScreen() {
                 if (top.isEmpty()) {
                     EmptyState("Nothing here yet", "Play some music and your most played tracks show up here.")
                 } else {
-                    MostPlayed(top, range)
+                    MostPlayed(top, range, youtubeTag = tags)
                 }
             }
         }
@@ -106,6 +117,24 @@ internal fun HistoryTabs(tab: HistoryTab, onSelect: (HistoryTab) -> Unit) {
     )
 }
 
+/**
+ * History's two tags, "Your music" and "YouTube": each turns its listens on or off, and one always stays on (turning
+ * off the last one turns the other on, see [HistorySources]).
+ */
+@Composable
+private fun SourceChips(sources: HistorySources, onChange: (HistorySources) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = sources.yourMusic, onClick = { onChange(sources.toggleYourMusic()) }, label = { Text("Your music") },
+            shape = app.bobbee.music.ui.components.animatedCorner(sources.yourMusic),
+        )
+        FilterChip(
+            selected = sources.youtube, onClick = { onChange(sources.toggleYoutube()) }, label = { Text("YouTube") },
+            shape = app.bobbee.music.ui.components.animatedCorner(sources.youtube),
+        )
+    }
+}
+
 @Composable
 internal fun RangeChips(range: StatsRange, onSelect: (StatsRange) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,9 +144,13 @@ internal fun RangeChips(range: StatsRange, onSelect: (StatsRange) -> Unit) {
     }
 }
 
-/** What's been heard, by day, newest first; tapping a song plays its day. */
+/**
+ * What's been heard, by day, newest first; tapping a song plays its day. [selectable]: whether songs can be picked (files
+ * can; songs from the YouTube page never can). [youtubeTag] adds "YouTube" to those songs' line, where they sit among
+ * your own music's.
+ */
 @Composable
-internal fun Listens(days: List<app.bobbee.music.data.DayGroup>) {
+internal fun Listens(days: List<app.bobbee.music.data.DayGroup>, selectable: Boolean = true, youtubeTag: Boolean = false) {
     val graph = LocalAppGraph.current
     val actions = LocalActions.current
     val cs = MaterialTheme.colorScheme
@@ -142,10 +175,12 @@ internal fun Listens(days: List<app.bobbee.music.data.DayGroup>) {
             }
             items(g.listens, key = { "l" + it.id }) { l ->
                 val time = java.time.Instant.ofEpochMilli(l.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                val online = app.bobbee.music.online.Online.isOnline(l.track.path)
                 TrackRow(
                     track = l.track,
+                    selectable = selectable && !online,
                     modifier = Modifier.animateItem(),
-                    subtitle = listOf(l.track.artist, time.format(timeFmt)).joinToString(" · "),
+                    subtitle = listOfNotNull(l.track.artist, "YouTube".takeIf { online && youtubeTag }, time.format(timeFmt)).joinToString(" · "),
                     onMore = { actions.showTrack(l.track) },
                 ) { graph.player.playTracks(g.listens.map { it.track }, g.listens.indexOf(l)) }
             }
@@ -153,9 +188,12 @@ internal fun Listens(days: List<app.bobbee.music.data.DayGroup>) {
     }
 }
 
-/** The most played songs of [range], the first of them large; tapping one plays the list from it. */
+/**
+ * The most played songs of [range], the first of them large; tapping one plays the list from it. [selectable] and
+ * [youtubeTag] as for [Listens].
+ */
 @Composable
-internal fun MostPlayed(top: List<app.bobbee.music.data.RankedTrack>, range: StatsRange) {
+internal fun MostPlayed(top: List<app.bobbee.music.data.RankedTrack>, range: StatsRange, selectable: Boolean = true, youtubeTag: Boolean = false) {
     val graph = LocalAppGraph.current
     val actions = LocalActions.current
     val cs = MaterialTheme.colorScheme
@@ -174,8 +212,9 @@ internal fun MostPlayed(top: List<app.bobbee.music.data.RankedTrack>, range: Sta
                     Column(Modifier.weight(1f)) {
                         Text("#1 · ${range.label.lowercase()}", style = MaterialTheme.typography.labelLarge)
                         Text(first.track.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val firstOnline = youtubeTag && app.bobbee.music.online.Online.isOnline(first.track.path)
                         Text(
-                            first.track.artist,
+                            if (firstOnline) "${first.track.artist} · YouTube" else first.track.artist,
                             style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -188,11 +227,13 @@ internal fun MostPlayed(top: List<app.bobbee.music.data.RankedTrack>, range: Sta
         }
         items(top.drop(1), key = { "r" + it.track.path }) { r ->
             val rank = top.indexOf(r) + 1
+            val online = app.bobbee.music.online.Online.isOnline(r.track.path)
             TrackRow(
                 track = r.track,
+                selectable = selectable && !online,
                 modifier = Modifier.animateItem(),
                 leadingNumber = "$rank",
-                subtitle = listOf(r.track.artist, if (r.count == 1) "1 play" else "${r.count} plays").joinToString(" · "),
+                subtitle = listOfNotNull(r.track.artist, "YouTube".takeIf { online && youtubeTag }, if (r.count == 1) "1 play" else "${r.count} plays").joinToString(" · "),
                 onMore = { actions.showTrack(r.track) },
             ) { graph.player.playTracks(top.map { it.track }, rank - 1) }
         }

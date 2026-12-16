@@ -11,11 +11,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 
@@ -126,8 +124,19 @@ data class Settings(
     val miniArtwork: MiniArtwork = MiniArtwork.Glow,
     val miniSeekbar: MiniSeekbar = MiniSeekbar.Ring,
     val notificationButtons: NotificationButtons = NotificationButtons.LikeShuffle,
+    /** The optional YouTube page (see online/). Off by default; while off, nothing of it runs and nothing goes online. */
+    val pageYoutube: Boolean = false,
+    /** The first-time notice about the YouTube page has been shown and accepted. */
+    val youtubeNoticeSeen: Boolean = false,
     /** The first-run welcome has been finished (or skipped by having nothing to show). */
     val welcomeSeen: Boolean = false,
+    val youtubeQuality: OnlineQuality = OnlineQuality.Best,
+    /** Count plays from the YouTube page in History and stats. */
+    val youtubeCountPlays: Boolean = false,
+    /** Keep the YouTube page's own history of what's been heard from it. */
+    val youtubeHistory: Boolean = true,
+    /** Which listens History shows, chosen with its tags (they only show while it holds YouTube listens). */
+    val historySources: HistorySources = HistorySources.Both,
     // Song lists and shapes; the defaults are how they have always been.
     val trackRowSize: TrackRowSize = TrackRowSize.Comfortable,
     val trackRowArtwork: Boolean = true,
@@ -209,7 +218,13 @@ internal object SettingsKeys {
     val miniArtwork = stringPreferencesKey("mini_artwork")
     val miniSeekbar = stringPreferencesKey("mini_seekbar")
     val notificationButtons = stringPreferencesKey("notification_buttons")
+    val pageYoutube = booleanPreferencesKey("page_youtube")
+    val youtubeNoticeSeen = booleanPreferencesKey("youtube_notice_seen")
     val welcomeSeen = booleanPreferencesKey("welcome_seen")
+    val youtubeQuality = stringPreferencesKey("youtube_quality")
+    val youtubeCountPlays = booleanPreferencesKey("youtube_count_plays")
+    val youtubeHistory = booleanPreferencesKey("youtube_history")
+    val historySources = stringPreferencesKey("history_sources")
     val trackRowSize = stringPreferencesKey("track_row_size")
     val trackRowArtwork = booleanPreferencesKey("track_row_artwork")
     val trackRowHeart = booleanPreferencesKey("track_row_heart")
@@ -234,7 +249,8 @@ internal object SettingsKeys {
         "playerSeekbar" to playerSeekbar, "playerTimeLeft" to playerTimeLeft,
         "playerButtons" to playerButtons, "playerBackground" to playerBackground,
         "playerLayout" to playerLayout, "miniArtwork" to miniArtwork, "miniSeekbar" to miniSeekbar, "notificationButtons" to notificationButtons,
-        "welcomeSeen" to welcomeSeen,
+        "pageYoutube" to pageYoutube, "youtubeNoticeSeen" to youtubeNoticeSeen, "welcomeSeen" to welcomeSeen, "youtubeQuality" to youtubeQuality,
+        "youtubeCountPlays" to youtubeCountPlays, "youtubeHistory" to youtubeHistory, "historySources" to historySources,
         "trackRowSize" to trackRowSize, "trackRowArtwork" to trackRowArtwork, "trackRowHeart" to trackRowHeart,
         "trackRowExtra" to trackRowExtra, "roundness" to roundness,
     )
@@ -345,7 +361,13 @@ private fun parseSettings(p: Stored) = Settings(
     miniArtwork = p.read(SettingsKeys.miniArtwork)?.let { v -> MiniArtwork.entries.firstOrNull { it.name == v } } ?: MiniArtwork.Glow,
     miniSeekbar = p.read(SettingsKeys.miniSeekbar)?.let { v -> MiniSeekbar.entries.firstOrNull { it.name == v } } ?: MiniSeekbar.Ring,
     notificationButtons = p.read(SettingsKeys.notificationButtons)?.let { v -> NotificationButtons.entries.firstOrNull { it.name == v } } ?: NotificationButtons.LikeShuffle,
+    pageYoutube = p.read(SettingsKeys.pageYoutube) ?: false,
+    youtubeNoticeSeen = p.read(SettingsKeys.youtubeNoticeSeen) ?: false,
     welcomeSeen = p.read(SettingsKeys.welcomeSeen) ?: false,
+    youtubeQuality = p.read(SettingsKeys.youtubeQuality)?.let { v -> OnlineQuality.entries.firstOrNull { it.name == v } } ?: OnlineQuality.Best,
+    youtubeCountPlays = p.read(SettingsKeys.youtubeCountPlays) ?: false,
+    youtubeHistory = p.read(SettingsKeys.youtubeHistory) ?: true,
+    historySources = p.read(SettingsKeys.historySources)?.let { v -> HistorySources.entries.firstOrNull { it.name == v } } ?: HistorySources.Both,
     trackRowSize = p.read(SettingsKeys.trackRowSize)?.let { v -> TrackRowSize.entries.firstOrNull { it.name == v } } ?: TrackRowSize.Comfortable,
     trackRowArtwork = p.read(SettingsKeys.trackRowArtwork) ?: true,
     trackRowHeart = p.read(SettingsKeys.trackRowHeart) ?: false,
@@ -432,7 +454,13 @@ internal fun writeSettings(p: MutablePreferences, s: Settings) {
     p[SettingsKeys.miniArtwork] = s.miniArtwork.name
     p[SettingsKeys.miniSeekbar] = s.miniSeekbar.name
     p[SettingsKeys.notificationButtons] = s.notificationButtons.name
+    p[SettingsKeys.pageYoutube] = s.pageYoutube
+    p[SettingsKeys.youtubeNoticeSeen] = s.youtubeNoticeSeen
     p[SettingsKeys.welcomeSeen] = s.welcomeSeen
+    p[SettingsKeys.youtubeQuality] = s.youtubeQuality.name
+    p[SettingsKeys.youtubeCountPlays] = s.youtubeCountPlays
+    p[SettingsKeys.youtubeHistory] = s.youtubeHistory
+    p[SettingsKeys.historySources] = s.historySources.name
     p[SettingsKeys.trackRowSize] = s.trackRowSize.name
     p[SettingsKeys.trackRowArtwork] = s.trackRowArtwork
     p[SettingsKeys.trackRowHeart] = s.trackRowHeart
@@ -521,8 +549,6 @@ internal fun settingsFromJson(p: MutablePreferences, json: org.json.JSONObject):
     p.remove(SettingsKeys.legacyTrackSwipes)
     // A backup from before 0.13.0 may have the seek preview switch, which is gone.
     p.remove(SettingsKeys.retiredSeekPreview)
-    // The old app's YouTube page and its settings are gone too (a key is matched by its name alone).
-    BackupJson.YOUTUBE_SETTINGS.forEach { p.remove(booleanPreferencesKey(it)) }
     return skipped
 }
 
@@ -532,10 +558,35 @@ class SettingsRepository(private val context: Context, private val scope: Corout
      * The settings, parsed off the main thread: the store is written every 15 s while playing (the queue's place is kept
      * in it), and each write is parsed again.
      */
-    val settings: StateFlow<Settings> = context.dataStore.data
-        .map(::parseSettings)
-        .flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(scope, SharingStarted.Eagerly, Settings())
+    private val parsed = kotlinx.coroutines.flow.MutableStateFlow(Settings()) // Bobbee+: filled by hand, for loaded()
+    val settings: StateFlow<Settings> = parsed
+
+    /** Set once [settings] holds what's saved rather than the stand-in it starts with (see [loaded]). */
+    private val read = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    init {
+        // Collected from the start, as stateIn(Eagerly) did; the first read is marked once it's in [settings].
+        scope.launch {
+            try {
+                context.dataStore.data
+                    .map(::parseSettings)
+                    .flowOn(kotlinx.coroutines.Dispatchers.Default)
+                    .collect {
+                        parsed.value = it
+                        read.complete(Unit)
+                    }
+            } finally {
+                // A store that fails is still reported as it was; [loaded] just stops waiting (with the defaults).
+                read.complete(Unit)
+            }
+        }
+    }
+
+    /** The settings once they've been read from the store (before that, [settings] holds the defaults). */
+    suspend fun loaded(): Settings { // Bobbee+
+        read.await()
+        return settings.value
+    }
 
     suspend fun current(): Settings = parseSettings(context.dataStore.data.first())
 

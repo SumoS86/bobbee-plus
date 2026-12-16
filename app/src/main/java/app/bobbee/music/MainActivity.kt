@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         if (ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED) onAudioPermission()
         // An audio file or playlist opened from another app; not again when the activity is only being recreated.
         if (savedInstanceState == null && graph.incoming.accepts(intent)) graph.incoming.handle(intent)
+        if (savedInstanceState == null && app.bobbee.music.download.Plus.accepts(intent)) app.bobbee.music.download.Plus.handle(intent) // Bobbee+
 
         setContent {
             BobbeeTheme(graph) {
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (graph.incoming.accepts(intent)) graph.incoming.handle(intent)
+        if (app.bobbee.music.download.Plus.accepts(intent)) app.bobbee.music.download.Plus.handle(intent) // Bobbee+
     }
 
     override fun onStart() {

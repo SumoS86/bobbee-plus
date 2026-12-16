@@ -14,6 +14,13 @@ object Routes {
     const val Home = "home"
     const val Library = "library"
     const val History = "history"
+    /** The optional YouTube page: only reachable while it's switched on in Settings. */
+    const val YouTube = "youtube"
+    /** What's been heard from the YouTube page; like it, only reachable while it's switched on. */
+    const val YouTubeHistory = "youtube/history"
+    /** One of the YouTube page's playlists (kept on the phone); like the page, only reachable while it's on. */
+    const val YouTubePlaylist = "youtube/playlist/{id}"
+    fun youTubePlaylist(id: Long) = "youtube/playlist/$id"
     const val Playlists = "playlists"
     const val Liked = "liked"
     const val Vibe = "vibe/{name}"
@@ -39,7 +46,7 @@ object Routes {
     const val Licences = "settings/about/licences"
     const val LicenceText = "settings/about/licences/{file}"
 
-    val topLevel = setOf(Home, Library, Playlists, History)
+    val topLevel = setOf(Home, Library, Playlists, History, YouTube)
     val noMiniPlayer = setOf(Tags, TagsBatch, SmartEdit, Recap)
 }
 

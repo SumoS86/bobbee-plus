@@ -74,11 +74,17 @@ class SettingsPersistenceTest {
         miniSeekbar = MiniSeekbar.Wave,
         notificationButtons = NotificationButtons.ShuffleRepeat,
         pauseWhenMuted = true,
+        pageYoutube = true,
+        youtubeNoticeSeen = true,
         welcomeSeen = true,
         lyricsSize = LyricsSize.Huge,
         lyricsBackground = LyricsBackground.Artwork,
         lyricsRomanise = true,
         lyricsDynamic = false,
+        youtubeQuality = OnlineQuality.DataSaver,
+        youtubeCountPlays = true,
+        youtubeHistory = false,
+        historySources = HistorySources.YouTube,
         trackRowSize = TrackRowSize.Compact,
         trackRowArtwork = false,
         trackRowHeart = true,
@@ -194,8 +200,8 @@ class SettingsPersistenceTest {
         val restored = mutablePreferencesOf()
         settingsFromJson(restored, settingsToJson(p))
         val back = parseSettings(restored)
-        // Left out: settings that write to song files, and the last backup's time.
-        assertEquals(sample.copy(vibesInFiles = false, lastBackupAt = 0L), back)
+        // Left out: settings that write to song files, the last backup's time, and how History is being viewed.
+        assertEquals(sample.copy(vibesInFiles = false, lastBackupAt = 0L, historySources = HistorySources.Both), back)
     }
 
     /** A bad entry in a backup's settings is skipped on its own; the rest still come in. */

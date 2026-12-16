@@ -28,6 +28,12 @@ class KeepingTest {
             ownLyrics = listOf(LyricsCacheEntity("/m/a.mp3", "plain", "la la", "Your lyrics", 7, pinned = true)),
             settings = JSONObject().put("theme_mode", JSONObject().put("t", "s").put("v", "Dark")),
             smartPlaylists = listOf(SmartPlaylistEntity(name = "Fresh", created = 4, rules = SmartStarters.all.first().toJson())),
+            onlineTracks = listOf(
+                OnlineTrackEntity("yt:saved", "Saved song", "Artist", "", 200_000, "https://i.ytimg.com/vi/saved/hq.jpg", savedAt = 11),
+                OnlineTrackEntity("yt:heard", "Heard song", "Other", "", 150_000, null, savedAt = null),
+            ),
+            onlinePlays = listOf(OnlinePlayEntity(path = "yt:heard", timestamp = 12)),
+            onlinePlaylists = listOf(OnlinePlaylistEntity(name = "Mix tape", created = 13, source = "https://www.youtube.com/playlist?list=PLx") to listOf("yt:heard", "yt:saved")),
         )
         val back = BackupJson.read(JSONObject(BackupJson.write(d, 100).toString()))
         val smart = back.smartPlaylists.single()
@@ -40,54 +46,12 @@ class KeepingTest {
         assertEquals("/m/a.mp3\n/m/b.mp3", back.savedQueues.single().paths)
         assertEquals("la la", back.ownLyrics.single().text)
         assertEquals("Dark", back.settings!!.getJSONObject("theme_mode").getString("v"))
-        // Nothing of the old YouTube page is written.
-        val json = BackupJson.write(d, 100)
-        assertTrue(listOf("youtubeSongs", "youtubePlays", "youtubePlaylists").none(json::has))
-    }
-
-    @Test fun `a restore leaves out the old YouTube page's songs, lists and settings, and keeps the rest`() {
-        val old = JSONObject(
-            """
-            {"app":"Bobbee","format":1,"exportedAt":1,
-             "listens":[["/m/a.mp3",5],["yt:abc",6]],
-             "meta":[{"path":"/m/a.mp3","liked":true},{"path":"yt:abc","liked":true}],
-             "playlists":[{"name":"Road","created":9,"paths":["/m/a.mp3","yt:abc","/m/b.mp3"]}],
-             "vibes":[["/m/a.mp3","calm",1],["yt:abc","calm",2]],
-             "savedQueues":[{"name":"Q","created":1,"paths":["yt:x","/m/a.mp3","yt:abc","/m/b.mp3"],"index":2},
-                            {"name":"Only online","created":2,"paths":["yt:x"],"index":0}],
-             "lyrics":[{"path":"yt:abc","kind":"plain","text":"la","source":"Yours","fetchedAt":1}],
-             "hidden":[["song","yt:abc",1],["song","/m/c.mp3",2],["artist","Someone",3]],
-             "youtubeSongs":[{"path":"yt:abc","title":"Online","artist":"A","durationMs":1000,"savedAt":5}],
-             "youtubePlays":[["yt:abc",6]],
-             "youtubePlaylists":[{"name":"Mix tape","created":13,"paths":["yt:abc"]}],
-             "settings":{"theme_mode":{"t":"s","v":"Dark"},"page_youtube":{"t":"b","v":true},"youtube_quality":{"t":"s","v":"Best"},
-                         "youtube_count_plays":{"t":"b","v":true},"youtube_history":{"t":"b","v":true},
-                         "youtube_notice_seen":{"t":"b","v":true},"history_sources":{"t":"s","v":"Both"}}}
-            """,
-        )
-        val d = BackupJson.read(old)
-        assertEquals(listOf("/m/a.mp3"), d.listens.map { it.path })
-        assertEquals(listOf("/m/a.mp3"), d.meta.map { it.path })
-        assertEquals("Road" to listOf("/m/a.mp3", "/m/b.mp3"), d.playlists.single().let { it.first.name to it.second })
-        assertEquals(listOf("/m/a.mp3"), d.vibes.map { it.path })
-        // Still at the song it was on, or the next one left: it was on the online song between a.mp3 and b.mp3.
-        val q = d.savedQueues.single()
-        assertEquals("Q" to "/m/a.mp3\n/m/b.mp3", q.name to q.paths)
-        assertEquals(1, q.index)
-        assertTrue(d.ownLyrics.isEmpty())
-        assertEquals(listOf("/m/c.mp3", "Someone"), d.hidden.map { it.key })
-        assertEquals(listOf("theme_mode"), d.settings!!.keys().asSequence().toList())
-    }
-
-    @Test fun `a saved queue keeps its place when the songs before it were online ones`() {
-        fun q(paths: String, index: Int) = SavedQueueEntity(name = "Q", created = 1, paths = paths, index = index)
-        assertEquals(1, BackupJson.withoutYouTube(q("yt:a\n/m/a.mp3\nyt:b\n/m/b.mp3", 3))!!.index)
-        assertEquals(0, BackupJson.withoutYouTube(q("yt:a\n/m/a.mp3", 1))!!.index)
-        // On the last song, an online one: the last song left.
-        assertEquals(0, BackupJson.withoutYouTube(q("/m/a.mp3\nyt:b", 1))!!.index)
-        assertNull(BackupJson.withoutYouTube(q("yt:a\nyt:b", 0)))
-        val local = q("/m/a.mp3\n/m/b.mp3", 1)
-        assertEquals(local, BackupJson.withoutYouTube(local))
+        // The YouTube page's songs, history and playlists.
+        assertEquals(d.onlineTracks, back.onlineTracks)
+        assertEquals(d.onlinePlays.map { it.path to it.timestamp }, back.onlinePlays.map { it.path to it.timestamp })
+        val list = back.onlinePlaylists.single()
+        assertEquals(Triple("Mix tape", 13L, "https://www.youtube.com/playlist?list=PLx"), Triple(list.first.name, list.first.created, list.first.source))
+        assertEquals(listOf("yt:heard", "yt:saved"), list.second)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -103,8 +67,8 @@ class KeepingTest {
         assertEquals("Bobbee", BackupJson.write(empty, 1).getString("app"))
     }
 
-    @Test fun `a backup from the app this one grew out of still restores`() {
-        val old = JSONObject("""{"app":"Lantern","format":1,"exportedAt":1,"listens":[["/m/a.mp3",5]],"playlists":[{"name":"Road","created":9,"paths":["/m/a.mp3"]}]}""") // rename:keep
+    @Test fun `a Bobbee backup restores in Bobbee+`() {
+        val old = JSONObject("""{"app":"Bobbee","format":1,"exportedAt":1,"listens":[["/m/a.mp3",5]],"playlists":[{"name":"Road","created":9,"paths":["/m/a.mp3"]}]}""")
         val d = BackupJson.read(old)
         assertEquals(listOf("/m/a.mp3" to 5L), d.listens.map { it.path to it.timestamp })
         assertEquals("Road" to listOf("/m/a.mp3"), d.playlists.single().let { it.first.name to it.second })

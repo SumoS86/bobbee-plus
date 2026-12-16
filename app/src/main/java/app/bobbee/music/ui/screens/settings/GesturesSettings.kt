@@ -95,7 +95,7 @@ fun GesturesSettings(focus: String?) {
             { if (it == PlaylistSwipe.BothRemove) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.SwipeRight },
         ) { c -> graph.settings.update { it.copy(playlistSwipe = c) } }
         SettingsFooter(
-            "In song lists everywhere: the library, albums, artists, folders, search, History and Home. " +
+            "In song lists everywhere: the library, albums, artists, folders, search, History, Home and the YouTube page. " +
                 "In a playlist (or a vibe's songs), swiping takes the song out, both ways or only left. The queue always takes " +
                 "a song out whichever way it's swiped. Each swipe has an Undo.",
         )

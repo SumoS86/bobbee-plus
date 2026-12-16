@@ -280,7 +280,8 @@ class Crossfader(
                     .build()
         }
         return ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(songSources(context))
+            // Reads songs the same way as the main player, so songs from the YouTube page crossfade too.
+            .setMediaSourceFactory(app.bobbee.music.online.Online.mediaSourceFactory(context))
             // No audio focus, headphone or wake-lock handling of its own: it only ever follows the main player.
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
             .setHandleAudioBecomingNoisy(false)

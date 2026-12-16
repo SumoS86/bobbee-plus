@@ -90,7 +90,7 @@ private fun BackupContent(fileAccess: Boolean) {
         enabled = working == null,
         onClick = { pickFile(actions) { restore.launch(arrayOf("application/json", "*/*")) } },
     )
-    SettingsFooter("A backup holds your listens, favourites, ratings, playlists, smart playlists, vibes, saved queues, your own lyrics and your settings. The songs themselves aren't included, and restoring never switches on saving vibes into files.")
+    SettingsFooter("A backup holds your listens, favourites, ratings, playlists, smart playlists, vibes, saved queues, your own lyrics, the YouTube page's saved songs, playlists and history, and your settings. The songs themselves aren't included, and restoring never switches on saving vibes into files.")
     SettingsFooter("Your phone's own cloud backup, such as Google's, leaves this app out. To have it all back if you lose the phone, keep a backup file somewhere else.")
 
     SettingsGroup("Keep it with your files")

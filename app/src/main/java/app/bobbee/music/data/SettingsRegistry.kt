@@ -11,6 +11,8 @@ enum class SettingsPage(val route: String, val title: String, val parent: Settin
     Playback("settings/playback", "Playback"),
     Lyrics("settings/lyrics", "Lyrics"),
     Library("settings/library", "Library"),
+    YouTube("settings/youtube", "YouTube"),
+    Downloads("settings/downloads", "Downloads"), // Bobbee+
     Gestures("settings/gestures", "Gestures"),
     Backup("settings/backup", "Backup"),
     About("settings/about", "About"),
@@ -28,7 +30,7 @@ enum class SettingsPage(val route: String, val title: String, val parent: Settin
 
     companion object {
         /** The pages listed on the overview, in order (About sits apart, last). */
-        val categories = listOf(Appearance, Player, Playback, Lyrics, Library, Gestures, Backup)
+        val categories = listOf(Appearance, Player, Playback, Lyrics, Library, YouTube, Downloads /* Bobbee+ */, Gestures, Backup)
     }
 }
 
@@ -65,7 +67,7 @@ data class SettingEntry(
 object SettingsRegistry {
     private const val NEEDS_PLAYER = "Opens from the player, once something is playing"
 
-    val entries: List<SettingEntry> = listOf(
+    val entries: List<SettingEntry> = app.bobbee.music.download.Plus.settingEntries /* Bobbee+ */ + listOf(
         // Appearance
         SettingEntry("theme", SettingsPage.Appearance, "Theme", "Colours", listOf("dark mode", "light mode", "night", "system"), listOf("themeMode")),
         SettingEntry("pure-black", SettingsPage.Appearance, "Pure black", "Colours", listOf("oled", "amoled", "black background", "dark"), listOf("pureBlack")),
@@ -106,6 +108,28 @@ object SettingsRegistry {
         SettingEntry("player-background", SettingsPage.Player, "Background", "Layout", listOf("backdrop", "artwork", "blur", "velvet", "gradient", "accent", "colour"), listOf("playerBackground")),
         SettingEntry("mini-artwork", SettingsPage.Player, "Mini player artwork", "Mini player", listOf("glow", "spinning", "spin", "round", "thumbnail", "cover", "capsule"), listOf("miniArtwork")),
         SettingEntry("mini-seekbar", SettingsPage.Player, "Mini player seek bar", "Mini player", listOf("ring", "wave", "progress", "scrub", "seek", "pill", "capsule"), listOf("miniSeekbar")),
+
+        // YouTube
+        SettingEntry(
+            "youtube-page", SettingsPage.YouTube, "YouTube page", null,
+            listOf("online", "stream", "search", "internet", "video", "tab", "music"), listOf("pageYoutube"),
+        ),
+        SettingEntry("youtube-quality", SettingsPage.YouTube, "Audio quality", "Playback", listOf("bitrate", "data", "mobile", "stream"), listOf("youtubeQuality")),
+        SettingEntry(
+            "youtube-history", SettingsPage.YouTube, "Keep a YouTube history", "History",
+            listOf("listens", "recent", "played", "record", "online", "clear", "delete", "forget"), listOf("youtubeHistory"),
+        ),
+        SettingEntry(
+            "youtube-count-plays", SettingsPage.YouTube, "Count plays in History", "History",
+            listOf("listens", "stats", "most played", "history", "online"), listOf("youtubeCountPlays"),
+        ),
+        // Chosen with the tags on History itself; search leads to the setting that puts YouTube songs there. It's how
+        // History is being viewed on this phone, so a backup leaves it out.
+        SettingEntry(
+            "history-sources", SettingsPage.YouTube, "History tags", "History",
+            listOf("your music", "youtube", "filter", "listens", "most played", "show", "hide"), listOf("historySources"),
+            inBackup = false,
+        ),
 
         // Playback
         SettingEntry("fade-play-pause", SettingsPage.Playback, "Fade on play and pause", "Transitions", listOf("volume", "ease", "skip"), listOf("fadePlayPause")),
@@ -185,7 +209,7 @@ object SettingsRegistry {
      * [Settings] properties with no setting of their own: pins are arranged on Home, the last fade length is
      * remembered while "Between songs" is Off, and the last backup's time is shown on Backup.
      */
-    val notInSettings = setOf("speedDialPins", "lastFadeSeconds", "lastBackupAt", "welcomeSeen")
+    val notInSettings = setOf("speedDialPins", "lastFadeSeconds", "lastBackupAt", "youtubeNoticeSeen", "welcomeSeen")
 
     /** Properties left out of backups: settings marked so, and the last backup's time (a restore isn't a backup). */
     val notInBackup: Set<String> = entries.filter { !it.inBackup }.flatMap { it.keys }.toSet() + "lastBackupAt"

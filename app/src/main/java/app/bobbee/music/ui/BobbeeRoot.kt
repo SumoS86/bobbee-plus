@@ -59,9 +59,11 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -105,6 +107,12 @@ import app.bobbee.music.ui.screens.TagEditorScreen
 import app.bobbee.music.ui.screens.TrackSheet
 
 private data class Dest(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
+
+/** The YouTube page's tab, only while the page is switched on (see [tabs]). */
+private val youtubeDest = Dest(Routes.YouTube, "YouTube", Icons.Outlined.Public, Icons.Rounded.Public)
+
+/** The bottom bar: the four pages, and the YouTube page as a fifth only while it's on. */
+private fun tabs(youtube: Boolean) = if (youtube) destinations + youtubeDest else destinations
 
 private val destinations = listOf(
     Dest(Routes.Home, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -154,6 +162,15 @@ fun BobbeeRoot() {
 
     // Every vibration in the app, at the strength chosen in Settings.
     val graph = app.bobbee.music.ui.theme.LocalAppGraph.current
+    // The YouTube page's tab shows only while the page is switched on in Settings.
+    val youtube = graph.settings.settings.collectAsStateWithLifecycle().value.pageYoutube
+    // A song from it that couldn't play: one line saying why, and a way on (try again, or skip it if that can't help).
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        graph.player.onlineProblems.collect { p ->
+            if (p.retry) actions.snack(p.message, "Retry", long = true) { graph.player.retry() }
+            else actions.snack(p.message, "Skip", long = true) { graph.player.skipProblem() }
+        }
+    }
     // After opening a file or playlist from another app: what happened, and "Save" for a playlist.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         graph.incoming.notes.collect { n ->
@@ -234,7 +251,7 @@ fun BobbeeRoot() {
                         exit = shrinkVertically(Motion.spatialSlow()) + fadeOut(Motion.effect()),
                     ) {
                         ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            destinations.forEach { d ->
+                            tabs(youtube).forEach { d ->
                                 val selected = route == d.route
                                 ShortNavigationBarItem(
                                     selected = selected,
@@ -257,7 +274,7 @@ fun BobbeeRoot() {
                         },
                     ) {
                         Spacer(Modifier.weight(1f))
-                        destinations.forEach { d ->
+                        tabs(youtube).forEach { d ->
                             val selected = route == d.route
                             NavigationRailItem(
                                 selected = selected,
@@ -307,6 +324,11 @@ fun BobbeeRoot() {
                     screen(Routes.Library) { LibraryScreen() }
                     screen(Routes.Playlists) { PlaylistsScreen() }
                     screen(Routes.History) { HistoryScreen() }
+                    screen(Routes.YouTube) { app.bobbee.music.ui.screens.YouTubeScreen() }
+                    screen(Routes.YouTubeHistory) { app.bobbee.music.ui.screens.YouTubeHistoryScreen() }
+                    screen(Routes.YouTubePlaylist, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                        app.bobbee.music.ui.screens.YouTubePlaylistScreen(it.arguments?.getLong("id") ?: -1)
+                    }
                     screen(Routes.Liked) { LikedScreen() }
                     screen(Routes.Vibe, arguments = listOf(navArgument("name") { type = NavType.StringType })) {
                         VibeScreen(it.arguments?.getString("name").orEmpty())
@@ -326,6 +348,7 @@ fun BobbeeRoot() {
                             ) { app.bobbee.music.ui.screens.settings.SettingsPageScreen(page, it.arguments?.getString("focus")) }
                         }
                     screen(Routes.ScanFolders) { app.bobbee.music.ui.screens.ScanFoldersScreen() }
+                    screen(app.bobbee.music.download.Plus.ROUTE) { app.bobbee.music.download.DownloadsScreen() } // Bobbee+
                     screen(Routes.Licences) { app.bobbee.music.ui.screens.settings.LicencesScreen() }
                     screen(Routes.LicenceText, arguments = listOf(navArgument("file") { type = NavType.StringType })) {
                         app.bobbee.music.ui.screens.settings.LicenceTextScreen(it.arguments?.getString("file").orEmpty())
@@ -418,6 +441,7 @@ fun BobbeeRoot() {
         sheetTrack?.let { (t, fromPlayer) -> TrackSheet(track = t, fromPlayer = fromPlayer, onDismiss = { sheetTrack = null }) }
         DeleteQuestion()
         CrashReportDialog()
+        app.bobbee.music.download.Plus.Host() // Bobbee+
     }
 }
 

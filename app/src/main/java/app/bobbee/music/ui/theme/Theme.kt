@@ -64,7 +64,7 @@ fun BobbeeTheme(graph: AppGraph, content: @Composable () -> Unit) {
     }
 
     // The seed: playing artwork, the wallpaper, or a chosen preset.
-    val picked by produceState(settings.preset.seed, settings.colorSource, settings.preset, track?.albumId) {
+    val picked by produceState(settings.preset.seed, settings.colorSource, settings.preset, track?.let { app.bobbee.music.online.Online.artKeyId(it) }) {
         val playing = track
         value = when (settings.colorSource) {
             ColorSource.Preset -> settings.preset.seed
@@ -113,13 +113,15 @@ fun BobbeeTheme(graph: AppGraph, content: @Composable () -> Unit) {
 object SeedCache {
     private val cache = android.util.LruCache<Long, Int>(256)
 
-    fun cached(track: app.bobbee.music.data.Track): Int? = cache.get(track.albumId)
+    fun cached(track: app.bobbee.music.data.Track): Int? = cache.get(app.bobbee.music.online.Online.artKeyId(track))
 
     suspend fun seedFor(context: android.content.Context, track: app.bobbee.music.data.Track): Int =
-        cache.get(track.albumId) ?: withContext(Dispatchers.IO) {
-            val art = app.bobbee.music.data.ArtCache.pixels(context, track.artKey, app.bobbee.music.data.ArtSizes.SMALL)
+        cache.get(app.bobbee.music.online.Online.artKeyId(track)) ?: withContext(Dispatchers.IO) {
+            // Songs from the YouTube page take their colours from their thumbnail.
+            val art = if (app.bobbee.music.online.Online.isOnline(track.path)) app.bobbee.music.online.Online.thumbBitmap(context, track, 256)
+            else app.bobbee.music.data.ArtCache.pixels(context, track.artKey, app.bobbee.music.data.ArtSizes.SMALL)
             (art?.let(Schemes::seedFrom) ?: CoverPalette.forKey(track.album + track.albumArtist).bg.toArgb())
-                .also { cache.put(track.albumId, it) }
+                .also { cache.put(app.bobbee.music.online.Online.artKeyId(track), it) }
         }
 }
 

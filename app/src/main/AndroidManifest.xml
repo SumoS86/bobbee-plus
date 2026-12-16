@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only used for online lyrics (LRCLIB), which is off until turned on in Settings. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To hear when a network comes back, for a song from the YouTube page waiting for one. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".BobbeeApp"

@@ -44,7 +44,7 @@ class ArtProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
 
     companion object {
-        /** The artwork of [track]'s album, or null for songs without any. */
+        /** The artwork of [track]'s album, or null for songs without any (those from the YouTube page use their own). */
         fun uri(context: Context, track: Track): Uri? {
             if (track.albumId < 0) return null
             return Uri.Builder().scheme("content").authority("${context.packageName}.art").path("album")

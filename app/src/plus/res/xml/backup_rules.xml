@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Bobbee+'s copy of Bobbee's backup_rules.xml (Android 10 and 11), which it replaces in this flavour: as
+    data_extraction_rules.xml. With an include, Android takes only what's included, and these count only in a move
+    straight from one phone to another. A cloud backup gets nothing.
+-->
+<full-backup-content>
+    <include domain="root" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="file" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="database" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="sharedpref" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="external" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_root" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_file" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_database" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="device_sharedpref" path="." requireFlags="deviceToDeviceTransfer" />
+    <exclude domain="file" path="file-dates.journal" />
+    <exclude domain="file" path="file-dates.journal.tmp" />
+    <exclude domain="database" path="downloads.db" />
+    <exclude domain="database" path="downloads.db-wal" />
+    <exclude domain="database" path="downloads.db-shm" />
+    <exclude domain="database" path="downloads.db-journal" />
+</full-backup-content>

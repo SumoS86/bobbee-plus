@@ -56,7 +56,7 @@ class Deletion(
 
     /** Asks before deleting [tracks]. Nothing is deleted until the answer. */
     fun ask(tracks: List<Track>) {
-        val files = tracks.filter { !it.isExternal && it.id >= 0 }
+        val files = tracks.filter { !it.isExternal && !app.bobbee.music.online.Online.isOnline(it.path) && it.id >= 0 }
         if (files.isEmpty()) return
         scope.launch {
             val same = withContext(Dispatchers.IO) { files.filter(::isSameFile) }

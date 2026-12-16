@@ -17,6 +17,7 @@ import app.bobbee.music.data.ArtSizes
 import app.bobbee.music.data.Track
 import app.bobbee.music.data.artKey
 import app.bobbee.music.data.readable
+import app.bobbee.music.online.Online
 import app.bobbee.music.ui.theme.LocalIsDark
 import app.bobbee.music.ui.theme.Schemes
 import app.bobbee.music.ui.theme.SeedCache
@@ -41,16 +42,14 @@ internal object ArtBlur {
     private val glows = LruCache<Long, ImageBitmap>(8)
     private val backdrops = LruCache<Long, ImageBitmap>(4)
 
-    private fun key(track: Track, dark: Boolean) = track.albumId * 2 + if (dark) 1 else 0
+    private fun key(track: Track, dark: Boolean) = Online.artKeyId(track) * 2 + if (dark) 1 else 0
 
-    /** Whether [track] has artwork to load: an album in the library. */
-    private fun hasArt(track: Track): Boolean = track.albumId >= 0
+    fun cachedGlow(track: Track, dark: Boolean): ImageBitmap? = if (!Online.hasArt(track)) null else glows.get(key(track, dark))
+    fun cachedBackdrop(track: Track, dark: Boolean): ImageBitmap? = if (!Online.hasArt(track)) null else backdrops.get(key(track, dark))
 
-    fun cachedGlow(track: Track, dark: Boolean): ImageBitmap? = if (!hasArt(track)) null else glows.get(key(track, dark))
-    fun cachedBackdrop(track: Track, dark: Boolean): ImageBitmap? = if (!hasArt(track)) null else backdrops.get(key(track, dark))
-
-    /** The artwork to blur: the album's, from the library. */
-    private suspend fun source(context: Context, track: Track) = ArtCache.pixels(context, track.artKey, ArtSizes.SMALL)
+    /** The artwork to blur: the album's from the library, or the thumbnail of a song from the YouTube page. */
+    private suspend fun source(context: Context, track: Track) =
+        if (Online.isOnline(track.path)) Online.thumbBitmap(context, track, ArtSizes.SMALL) else ArtCache.pixels(context, track.artKey, ArtSizes.SMALL)
 
     /**
      * The glow: the artwork as a circle in the middle of a transparent square (see [GLOW_SPAN]), blurred by about a
@@ -59,7 +58,7 @@ internal object ArtBlur {
      * than the accent, with grey patches leaning to the accent. Null when the song has no artwork.
      */
     suspend fun glow(context: Context, track: Track, dark: Boolean): ImageBitmap? {
-        if (!hasArt(track)) return null
+        if (!Online.hasArt(track)) return null
         val key = key(track, dark)
         glows.get(key)?.let { return it }
         val src = source(context, track) ?: return null
@@ -89,7 +88,7 @@ internal object ArtBlur {
      * drawn screen-sized it stays smooth.
      */
     suspend fun backdrop(context: Context, track: Track, dark: Boolean): ImageBitmap? {
-        if (!hasArt(track)) return null
+        if (!Online.hasArt(track)) return null
         val key = key(track, dark)
         backdrops.get(key)?.let { return it }
         val src = source(context, track) ?: return null
@@ -216,7 +215,7 @@ internal object ArtBlur {
 internal fun rememberArtGlow(track: Track): State<ImageBitmap?> {
     val context = LocalContext.current
     val dark = LocalIsDark.current
-    return produceState(ArtBlur.cachedGlow(track, dark), track.albumId, dark) { value = ArtBlur.glow(context, track, dark) }
+    return produceState(ArtBlur.cachedGlow(track, dark), Online.artKeyId(track), dark) { value = ArtBlur.glow(context, track, dark) }
 }
 
 /** [track]'s blurred background for the current light or dark mode (see [ArtBlur.backdrop]), or null until it's ready or when there's no artwork. */
@@ -224,5 +223,5 @@ internal fun rememberArtGlow(track: Track): State<ImageBitmap?> {
 internal fun rememberArtBackdrop(track: Track): State<ImageBitmap?> {
     val context = LocalContext.current
     val dark = LocalIsDark.current
-    return produceState(ArtBlur.cachedBackdrop(track, dark), track.albumId, dark) { value = ArtBlur.backdrop(context, track, dark) }
+    return produceState(ArtBlur.cachedBackdrop(track, dark), Online.artKeyId(track), dark) { value = ArtBlur.backdrop(context, track, dark) }
 }

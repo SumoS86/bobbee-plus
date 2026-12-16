@@ -62,6 +62,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // The YouTube page's extractor uses java.nio APIs that Android only has from 13 (minSdk is 10).
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -87,6 +89,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     // TagLib (native) reads tags MediaStore drops: real multi-value artists and genres, composer, BPM, ReplayGain.
     implementation(libs.taglib)
+    // The optional YouTube page: finds streams for Bobbee's own player. Only used while the page is switched on.
+    implementation(libs.newpipe.extractor)
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     // The JSON classes in android.jar are stubs in unit tests; use the real ones.
     testImplementation(libs.org.json)
     // Android's ICU (transliteration) is a stub in unit tests; ICU4J is the same library.
@@ -132,3 +137,6 @@ tasks.matching { it.name.startsWith("connected") || it.name.startsWith("uninstal
         check(System.getenv("ANDROID_SERIAL").orEmpty().matches(Regex("emulator-\\d+"))) { "Set ANDROID_SERIAL to one emulator first: this can uninstall Bobbee." }
     }
 }
+
+// Bobbee+: its name, id, version and downloads. Not in Bobbee itself.
+apply(from = "plus.gradle")

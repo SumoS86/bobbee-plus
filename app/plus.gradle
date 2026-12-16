@@ -1,0 +1,38 @@
+// Bobbee+: its identity, in this one file, so merging Bobbee's updates rarely touches anything
+// else. Everything the fork adds lives in src/plus/ (the "plus" flavour's own code, resources and manifest).
+// Groovy rather than Kotlin: a script applied from the build file can only reach the Android plugin dynamically.
+
+/** Counts Bobbee+ releases on their own, from 1. */
+def plusVersionCode = 1
+
+/** The Bobbee version it's built on, with "-plus.<n>" added for a Bobbee+-only fix release. */
+def plusVersionName = '0.1.0'
+
+android {
+    flavorDimensions += 'edition'
+    productFlavors {
+        create('plus') {
+            dimension = 'edition'
+            applicationId = 'app.bobbee.music.plus'
+            versionCode = plusVersionCode
+            versionName = plusVersionName
+            // Downloads' own keep rules (the MP3 encoder).
+            proguardFile 'plus-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    // MP3 for downloads: LAME's encoder in plain Java (LGPL), so no native code. Only its core is used.
+    plusImplementation 'de.sciss:jump3r:1.0.5'
+}
+
+// The baseline profile module tests the app; it has no editions of its own, so it takes this one.
+def profiles = rootProject.findProject(':baselineprofile')
+if (profiles != null) {
+    profiles.pluginManager.withPlugin('com.android.test') {
+        profiles.android.defaultConfig.missingDimensionStrategy('edition', 'plus')
+        // Its journeys measure Bobbee+, not Bobbee (see Journeys.PACKAGE).
+        profiles.android.defaultConfig.testInstrumentationRunnerArguments['targetAppId'] = 'app.bobbee.music.plus'
+    }
+}

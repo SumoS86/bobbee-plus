@@ -25,6 +25,9 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LowPriority
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Share
@@ -79,9 +82,9 @@ import java.text.DateFormat
 @Composable
 fun TrackSheet(track: Track, fromPlayer: Boolean = false, onDismiss: () -> Unit) {
     val layoutSwitch = showsLayoutSwitch(fromPlayer)
-    // A file opened from another app isn't in the library: it gets its own, shorter sheet.
-    if (track.isExternal) {
-        ExternalSheet(track, layoutSwitch, onDismiss)
+    // Songs from the YouTube page aren't files in the library: they get their own, shorter sheet.
+    if (app.bobbee.music.online.Online.isOnline(track.path) || track.isExternal) {
+        OnlineSheet(track, layoutSwitch, onDismiss)
         return
     }
     val graph = LocalAppGraph.current
@@ -252,14 +255,22 @@ private fun Stat(value: String, label: String) {
 }
 
 /**
- * The sheet for a file opened from another app: queue it. It isn't in the library, so the other actions don't apply.
+ * The sheet for a song from the YouTube page, or a file opened from another app: queue it, and for the YouTube page,
+ * add it to one of the page's playlists, or keep it in its Saved list (or take it out, with Undo). Neither is in the
+ * library, so its other actions don't apply.
  */
 @Composable
-private fun ExternalSheet(track: Track, layoutSwitch: Boolean, onDismiss: () -> Unit) {
+private fun OnlineSheet(track: Track, layoutSwitch: Boolean, onDismiss: () -> Unit) {
     val graph = LocalAppGraph.current
     val actions = LocalActions.current
     val hub = graph.player
     val cs = MaterialTheme.colorScheme
+    // The app's own scope, not the sheet's: the sheet closes as soon as an action is chosen, which would cancel the save.
+    val scope = graph.scope
+    val saved by graph.online.saved.collectAsStateWithLifecycle()
+    val isSaved = saved.any { app.bobbee.music.online.Online.pathFor(it.videoId) == track.path }
+    val item = app.bobbee.music.online.OnlineCatalog[track.path]
+    var addTo by remember { mutableStateOf(false) }
 
     fun queued(message: String, ids: List<Int>) {
         onDismiss()
@@ -277,7 +288,7 @@ private fun ExternalSheet(track: Track, layoutSwitch: Boolean, onDismiss: () -> 
                     Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "Opened from another app" + if (track.durationMs > 0) " · " + app.bobbee.music.data.formatDuration(track.durationMs) else "",
+                        (if (track.isExternal) "Opened from another app" else "From YouTube") + if (track.durationMs > 0) " · " + app.bobbee.music.data.formatDuration(track.durationMs) else "",
                         style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
                     )
                 }
@@ -287,11 +298,34 @@ private fun ExternalSheet(track: Track, layoutSwitch: Boolean, onDismiss: () -> 
                     ActionTile(Icons.Rounded.QueuePlayNext, "Play next", Modifier.weight(1f)) { queued("Plays next", hub.playNext(listOf(track))) }
                     ActionTile(Icons.Rounded.LowPriority, "Play last", Modifier.weight(1f)) { queued("Added to the end of the queue", hub.playLast(listOf(track))) }
                 }
+                // The YouTube page's own playlists, kept on this phone.
+                if (item != null) ActionTile(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist", Modifier.fillMaxWidth()) { addTo = true }
+                if (item != null) app.bobbee.music.download.SheetTiles(item, onDismiss) // Bobbee+
             }
             if (layoutSwitch) FullBleedSwitch()
+            if (item != null) {
+                SegmentedColumn {
+                    GroupRow(
+                        0, 1, if (isSaved) "Remove from Saved" else "Save",
+                        subtitle = if (isSaved) "It's in the YouTube page's Saved list" else "Keep it in the YouTube page's Saved list",
+                        icon = if (isSaved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                        container = cs.surfaceContainerHigh,
+                    ) {
+                        onDismiss()
+                        if (isSaved) {
+                            scope.launch { graph.online.unsave(track.path) }
+                            actions.snack("Removed from Saved", "Undo", long = true) { scope.launch { graph.online.save(item) } }
+                        } else {
+                            scope.launch { graph.online.save(item) }
+                            actions.snack("Saved on the YouTube page")
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
     }
+    if (addTo && item != null) AddToYouTubePlaylistDialog(item) { addTo = false; onDismiss() }
 }
 
 /**

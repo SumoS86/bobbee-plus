@@ -180,7 +180,7 @@ class WidgetUpdater(
             WidgetStore.write(context, old.copy(playing = false))
             return
         }
-        val artKey = track.albumId
+        val artKey = app.bobbee.music.online.Online.artKeyId(track)
         var next = old.copy(
             path = track.path, title = track.title, artist = track.artist, next = key.next,
             playing = key.playing, liked = key.liked,
@@ -188,7 +188,8 @@ class WidgetUpdater(
         if (artKey != lastArtKey || old.path == null) {
             lastArtKey = artKey
             val art = runCatching {
-                app.bobbee.music.data.ArtCache.pixels(context, track.artKey, app.bobbee.music.data.ArtSizes.MEDIUM)
+                if (app.bobbee.music.online.Online.isOnline(track.path)) app.bobbee.music.online.Online.thumbBitmap(context, track, 512)
+                else app.bobbee.music.data.ArtCache.pixels(context, track.artKey, app.bobbee.music.data.ArtSizes.MEDIUM)
             }.getOrNull()?.let { app.bobbee.music.data.readable(it) }
             val seed = SeedCache.seedFor(context, track)
             val day = Schemes.build(seed, dark = false, pureBlack = false)

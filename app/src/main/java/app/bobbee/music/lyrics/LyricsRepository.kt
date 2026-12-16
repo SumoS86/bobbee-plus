@@ -78,7 +78,7 @@ class LyricsRepository(context: Context, db: BobbeeDatabase, private val setting
 
     private suspend fun fetch(track: Track): Lyrics? {
         val query = queryFor(track) ?: return null
-        return when (val found = provider.find(query)) {
+        return when (val found = provider.find(query, fromVideo = app.bobbee.music.online.Online.isOnline(track.path))) {
             is LyricsLookup.Found -> {
                 val entry = entryFor(track.path, found.record, pinned = false)
                 cache.put(entry)

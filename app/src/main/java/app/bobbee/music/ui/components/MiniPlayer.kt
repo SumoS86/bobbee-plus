@@ -528,7 +528,7 @@ internal fun rememberMiniColors(track: Track): MiniColors {
     val context = LocalContext.current
     val themed = MiniColors(pop.container, pop.content)
     if (settings.colorSource != ColorSource.Artwork) return themed
-    val seed by produceState(SeedCache.cached(track), track.albumId) { value = SeedCache.seedFor(context, track) }
+    val seed by produceState(SeedCache.cached(track), app.bobbee.music.online.Online.artKeyId(track)) { value = SeedCache.seedFor(context, track) }
     val s = seed ?: return themed
     val (bg, fg) = remember(s, dark) { Schemes.pop(s, dark) }
     val container by animateColorAsState(bg, Motion.effect(), label = "miniBg")

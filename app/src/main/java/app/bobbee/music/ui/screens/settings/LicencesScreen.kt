@@ -35,14 +35,21 @@ internal data class LicenceText(val file: String, val title: String, val covers:
 
 /** The full texts, in the order they're listed. Their files sit beside [NOTICES_FILE] in assets/licenses. */
 internal val LicenceTexts = listOf(
-    LicenceText("GPL-3.0.txt", "GNU General Public License 3.0", "Bobbee itself (version 3 or any later version)"),
+    LicenceText("GPL-3.0.txt", "GNU General Public License 3.0", "Bobbee itself (version 3 or any later version), and NewPipe Extractor for the YouTube page"),
     LicenceText(
         "Apache-2.0.txt", "Apache License 2.0",
-        "AndroidX and Jetpack Compose, Media3, Glance, Room, DataStore, Coil, Okio, Guava, Reorderable and TagLib for Android",
+        "AndroidX and Jetpack Compose, Media3, Glance, Room, DataStore, Coil, Okio, Guava, Reorderable, TagLib for Android, nanojson and JSR 305",
     ),
-    LicenceText("LGPL-2.1.txt", "GNU LGPL 2.1", "TagLib and jaudiotagger, which read and write tags"),
+    LicenceText("LGPL-2.1.txt", "GNU LGPL 2.1", "TagLib and jaudiotagger, which read and write tags, and jump3r, which makes MP3 downloads"), // Bobbee+: jump3r
     LicenceText("MIT-materialkolor.txt", "MIT License", "Material Color Utilities, which builds the colours from artwork"),
-    LicenceText("BSD-3-Clause-protobuf.txt", "BSD 3-Clause License", "Protocol Buffers, inside DataStore and Glance"),
+    LicenceText("MIT-jsoup.txt", "MIT License (jsoup)", "jsoup, which the YouTube page uses to read web pages"),
+    LicenceText("BSD-3-Clause-protobuf.txt", "BSD 3-Clause License", "Protocol Buffers, inside DataStore and the YouTube page"),
+    LicenceText("BSD-3-Clause-v8.txt", "BSD 3-Clause License (V8)", "The number formatting inside Rhino, from V8"),
+    LicenceText("MPL-2.0-rhino.txt", "Mozilla Public License 2.0", "Rhino, the JavaScript engine the YouTube page uses"),
+    LicenceText(
+        "GPL-2.0-with-classpath-exception-desugar.txt", "GNU GPL 2.0 with the Classpath Exception",
+        "Android's library desugaring, which runs newer Java features on older phones",
+    ),
     LicenceText("GoogleSansFlex-OFL.txt", "SIL Open Font License 1.1", "Google Sans Flex, the app's font"),
 )
 

@@ -59,7 +59,9 @@ data class StatsSummary(
  *
  * **Minutes** are the lengths of the songs listened to, added up: a listen is recorded once a song has played past
  * the "Count a listen after" point (Settings › Playback), and there's no record of how much more of it was heard. So
- * say "minutes of music", not "minutes listened". Only songs in the library count, as in History.
+ * say "minutes of music", not "minutes listened". Songs from the YouTube page count only while their listens are
+ * kept (Settings › YouTube › Count plays in History) and only if they're still known (saved or queued); others drop
+ * out, as they do from History.
  *
  * Every flow updates when a listen is added or the library changes, and does its work off the main thread.
  */

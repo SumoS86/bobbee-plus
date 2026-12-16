@@ -403,7 +403,14 @@ fun TrackRow(
         remove != null -> swipeFor(settings.swipeRight) to remove
         else -> swipeFor(settings.swipeRight) to swipeFor(settings.swipeLeft)
     }
-    if (addingTo) app.bobbee.music.ui.screens.AddToPlaylistDialog(listOf(track.path)) { addingTo = false }
+    if (addingTo) {
+        val online = app.bobbee.music.online.OnlineCatalog[track.path].takeIf { app.bobbee.music.online.Online.isOnline(track.path) }
+        when {
+            online != null -> app.bobbee.music.ui.screens.AddToYouTubePlaylistDialog(online) { addingTo = false }
+            app.bobbee.music.online.Online.isOnline(track.path) -> addingTo = false
+            else -> app.bobbee.music.ui.screens.AddToPlaylistDialog(listOf(track.path)) { addingTo = false }
+        }
+    }
     SwipeActions(startAction, endAction, rowShape, modifier.fillMaxWidth()) {
     Row(
         Modifier
@@ -488,6 +495,7 @@ fun TrackRow(
             if (extra != null) Text(extra, style = MaterialTheme.typography.bodySmall, color = sub.copy(alpha = sub.alpha * 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (liked) Icon(Icons.Rounded.Favorite, contentDescription = "Favourite", tint = mark, modifier = Modifier.size(20.dp))
+        app.bobbee.music.download.Plus.DownloadedMark(track.path, mark) // Bobbee+
         trailing?.invoke()
         if (onMore != null && showMoreButton) {
             IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, contentDescription = "More for ${track.title}", tint = sub) }

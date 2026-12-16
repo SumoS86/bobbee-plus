@@ -125,10 +125,15 @@ fun Artwork(
     track: Track?,
     modifier: Modifier = Modifier,
     shape: Shape = app.bobbee.music.ui.theme.corners(16.dp),
+    /** How big a thumbnail to ask for, for songs from the YouTube page: small in lists, large in the player. */
+    onlinePx: Int = app.bobbee.music.online.Online.LIST_PX,
 ) {
     Box(modifier.clip(shape)) {
+        // A song from the YouTube page: its thumbnail (cropped square), over the generated cover until it arrives.
+        val thumb = track?.takeIf { app.bobbee.music.online.Online.isOnline(it.path) }
+            ?.let { app.bobbee.music.online.OnlineCatalog[it.path]?.thumbUrl }
         // Whether anything still shows under the artwork; read while drawing, so dropping it recomposes nothing.
-        val under = remember(track?.albumId) { androidx.compose.runtime.mutableStateOf(true) }
+        val under = remember(track?.albumId, thumb) { androidx.compose.runtime.mutableStateOf(true) }
         val underMod = Modifier.drawWithContent { if (under.value) drawContent() }.fillMaxSize()
         val little = track?.takeIf { it.albumId >= 0 }?.let { t -> remember(t.albumId) { app.bobbee.music.data.ArtThumbs[t.albumId] } }
         if (little != null) {
@@ -136,7 +141,15 @@ fun Artwork(
         } else {
             GeneratedCover(key = track?.let { it.album + it.albumArtist } ?: "", modifier = underMod)
         }
-        if (track != null && track.albumId >= 0) {
+        if (thumb != null) {
+            AsyncImage(
+                model = app.bobbee.music.online.OnlineThumb(app.bobbee.music.online.Online.sized(thumb, onlinePx)),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onState = { st -> if (st is coil3.compose.AsyncImagePainter.State.Success && st.opaque()) under.value = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (track != null && track.albumId >= 0) {
             val alpha = remember(track.albumId) { androidx.compose.animation.core.Animatable(1f) }
             val loaded = remember(track.albumId) { java.util.concurrent.atomic.AtomicBoolean(false) }
             val scope = rememberCoroutineScope()
@@ -183,7 +196,7 @@ fun PlayerArtwork(track: Track, modifier: Modifier = Modifier, shape: Shape = ap
     val shared by app.bobbee.music.ui.theme.LocalAppGraph.current.nowPlayingArt.art.collectAsState()
     val bmp = shared[track.albumId]
     if (bmp == null) {
-        Artwork(track, modifier, shape)
+        Artwork(track, modifier, shape, onlinePx = app.bobbee.music.online.Online.PLAYER_PX)
         return
     }
     val image = remember(bmp) { bmp.asImageBitmap() }

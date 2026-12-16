@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bobbee+'s additions, merged into Bobbee's manifest: the download service, and links shared to it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- "Only on Wi-Fi" waits for an unmetered network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 14 and later: downloads run as a user-initiated data transfer job, which carries on by itself when
+         Wi-Fi comes back. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+
+    <application>
+        <activity android:name="app.bobbee.music.MainActivity">
+            <!-- A YouTube or YouTube Music link shared to Bobbee+: it offers to download it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="app.bobbee.music.download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="app.bobbee.music.download.DownloadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name="app.bobbee.music.download.StopDownloads"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -41,6 +41,8 @@ data class Track(
     /** Short format label such as "FLAC" or "MP3 · 320". */
     val formatLabel: String
         get() {
+            // Songs from the YouTube page have no file; say where they come from instead.
+            if (path.startsWith("yt:")) return "YouTube"
             val ext = fileName.substringAfterLast('.', "").uppercase()
             val fmt = when {
                 ext.isNotEmpty() -> ext

@@ -72,7 +72,7 @@ fun LyricsSettings(focus: String?) {
         SettingsGroup("Online")
         SwitchRow(
             0, 1, "lyrics-online", "Fetch lyrics online",
-            if (s.lyricsOnline) "On: songs without lyrics are looked up on LRCLIB" else "Off: nothing is looked up online",
+            if (s.lyricsOnline) "On: songs without lyrics are looked up on LRCLIB" else "Off: the lyrics screen looks nothing up online",
             Icons.Rounded.Language, s.lyricsOnline,
         ) { on ->
             graph.settings.update { it.copy(lyricsOnline = on) }
@@ -81,7 +81,8 @@ fun LyricsSettings(focus: String?) {
         SettingsFooter(
             "When a song has no lyrics, Bobbee can look them up on LRCLIB (lrclib.net), a free, open lyrics database. " +
                 "Only the song's title, artist, album and length are sent, or what you type when you search from the lyrics " +
-                "screen. With this off, nothing goes online.",
+                "screen. With this off, the lyrics screen never looks anything up. Downloads add lyrics under their own " +
+                "setting, in Settings › Downloads.",
         )
 
         SettingsGroup("On this phone")

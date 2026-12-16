@@ -34,7 +34,11 @@ class LicencesTest {
             .map { it.groupValues[1].replace('.', '-') }
             .toList()
         assertTrue("No implementation(libs.…) dependencies found; has build.gradle.kts changed shape?", aliases.isNotEmpty())
-        return aliases.map { a -> catalog[a] ?: error("libs.$a isn't in gradle/libs.versions.toml") }
+        // Bobbee+: the fork's own libraries, written out in plus.gradle.
+        val plus = Regex("""^\s*plusImplementation\s+'([^:']+:[^:']+)""", RegexOption.MULTILINE)
+            .findAll(file("plus.gradle").readText()).map { it.groupValues[1] }.toList()
+        assertTrue("No plusImplementation dependencies found; has plus.gradle changed shape?", plus.isNotEmpty())
+        return aliases.map { a -> catalog[a] ?: error("libs.$a isn't in gradle/libs.versions.toml") } + plus
     }
 
     private fun mentioned(word: String) = Regex("""\b${Regex.escape(word)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(notices)

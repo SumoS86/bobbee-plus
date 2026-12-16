@@ -22,6 +22,15 @@ Apache License 2.0   (Apache-2.0.txt)
 - Poko annotations. https://github.com/drewhamilton/Poko
 - JSpecify annotations. https://jspecify.dev
 - TagLib for Android, the wrapper around TagLib that reads audio tags (Kyant0/taglib). https://github.com/Kyant0/taglib
+- nanojson, a small JSON parser, in TeamNewPipe's version (com.github.TeamNewPipe:nanojson), used by NewPipe Extractor
+  below. Its source files carry the Apache 2.0 notice. https://github.com/TeamNewPipe/nanojson
+- JSR 305 annotations (com.google.code.findbugs:jsr305), used by NewPipe Extractor. https://github.com/findbugsproject/findbugs
+
+
+GNU General Public License 3.0 or later   (GPL-3.0.txt)
+-------------------------------------------------------
+- NewPipe Extractor (com.github.teamnewpipe:NewPipeExtractor), which finds songs and their audio for the optional
+  YouTube page. https://github.com/TeamNewPipe/NewPipeExtractor
 
 
 MIT License   (MIT-materialkolor.txt)
@@ -30,10 +39,44 @@ MIT License   (MIT-materialkolor.txt)
   Material Color Utilities, which is Apache 2.0. https://github.com/jordond/materialkolor
 
 
+MIT License   (MIT-jsoup.txt)
+-----------------------------
+- jsoup, which reads web pages, used by NewPipe Extractor. https://jsoup.org
+
+
 BSD 3-Clause License   (BSD-3-Clause-protobuf.txt)
 --------------------------------------------------
-- Protocol Buffers, bundled inside AndroidX DataStore and Glance.
+- Protocol Buffers, bundled inside AndroidX DataStore, and protobuf-javalite, used by NewPipe Extractor.
   https://github.com/protocolbuffers/protobuf
+
+
+BSD 3-Clause License   (BSD-3-Clause-v8.txt)
+--------------------------------------------
+- The number formatting inside Rhino (org.mozilla.javascript.v8dtoa), which comes from the V8 JavaScript engine.
+  https://v8.dev
+
+
+Mozilla Public License 2.0   (MPL-2.0-rhino.txt)
+------------------------------------------------
+- Rhino and its script engine (org.mozilla:rhino, org.mozilla:rhino-engine), the JavaScript engine NewPipe Extractor
+  uses. Used unmodified; its source is at https://github.com/mozilla/rhino
+- Rhino's DToA also carries this notice, which must be kept with it:
+
+  The author of this software is David M. Gay.
+  Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+  Permission to use, copy, modify, and distribute this software for any purpose without fee is hereby granted,
+  provided that this entire notice is included in all copies of any software which is or includes a copy or
+  modification of this software and in all copies of the supporting documentation for such software.
+  THIS SOFTWARE IS BEING PROVIDED "AS IS", WITHOUT ANY EXPRESS OR IMPLIED WARRANTY. IN PARTICULAR, NEITHER THE
+  AUTHOR NOR LUCENT MAKES ANY REPRESENTATION OR WARRANTY OF ANY KIND CONCERNING THE MERCHANTABILITY OF THIS SOFTWARE
+  OR ITS FITNESS FOR ANY PARTICULAR PURPOSE.
+
+
+GNU General Public License 2.0 with the Classpath Exception   (GPL-2.0-with-classpath-exception-desugar.txt)
+-----------------------------------------------------------------------------------------------------------
+- Android's core library desugaring (com.android.tools:desugar_jdk_libs_nio), parts of OpenJDK's class library that
+  let newer Java features run on older versions of Android. The Classpath Exception lets them be combined with
+  Bobbee. https://github.com/google/desugar_jdk_libs
 
 
 SIL Open Font License 1.1   (GoogleSansFlex-OFL.txt)
@@ -46,8 +89,10 @@ GNU Lesser General Public License 2.1   (LGPL-2.1.txt)
 - TagLib, compiled into libtaglib.so inside the Kyant0/taglib package above. Used under the LGPL 2.1 (TagLib is also
   offered under the MPL 1.1). https://taglib.org
 - jaudiotagger, used to write tags. https://bitbucket.org/ijabz/jaudiotagger
+- jump3r, LAME's MP3 encoder in Java, used by Bobbee+ to save downloads as MP3. Used under the LGPL 2.1 or later.
+  https://github.com/Sciss/jump3r
 
-Both libraries are used unmodified, as published Maven artifacts. Bobbee is built from source with Gradle, so either one
+These libraries are used unmodified, as published Maven artifacts. Bobbee is built from source with Gradle, so either one
 can be replaced with your own build: change its entry in gradle/libs.versions.toml (or point Gradle at your own copy)
 and rebuild.
 
@@ -56,3 +101,7 @@ Services (not bundled)
 ----------------------
 - LRCLIB (https://lrclib.net) is asked for lyrics only when the user turns that on or starts a search. No lyrics are
   included in Bobbee.
+- YouTube (https://www.youtube.com) is contacted only while the YouTube page is switched on (it is off unless the user
+  turns it on), for searches and the songs played from it. Bobbee is not affiliated with or endorsed by YouTube.
+- Bobbee+ downloads from YouTube only the songs, albums and playlists the user asks it to, and asks LRCLIB for their
+  lyrics while downloading unless that is turned off in Settings › Downloads.

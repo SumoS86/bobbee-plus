@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher, widget picker, Android Auto and the settings list show this name, so it can be told from Bobbee. -->
+    <string name="app_name">Bobbee+</string>
+</resources>

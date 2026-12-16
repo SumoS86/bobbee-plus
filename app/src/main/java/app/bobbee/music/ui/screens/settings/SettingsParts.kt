@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TouchApp
@@ -298,6 +299,8 @@ val SettingsPage.icon: ImageVector
         SettingsPage.Playback -> Icons.Rounded.PlayCircle
         SettingsPage.Lyrics -> Icons.Rounded.Lyrics
         SettingsPage.Library -> Icons.Rounded.LibraryMusic
+        SettingsPage.YouTube -> Icons.Rounded.Public
+        SettingsPage.Downloads -> app.bobbee.music.download.Plus.icon // Bobbee+
         SettingsPage.Gestures -> Icons.Rounded.TouchApp
         SettingsPage.Backup -> Icons.Rounded.SaveAlt
         SettingsPage.About -> Icons.Rounded.Info
@@ -320,6 +323,8 @@ fun CategoryTile(page: SettingsPage, size: Int = 44) {
         SettingsPage.Library -> MaterialShapes.Cookie12Sided to (cs.primaryContainer to cs.onPrimaryContainer)
         SettingsPage.Gestures -> MaterialShapes.Flower to (cs.tertiaryContainer to cs.onTertiaryContainer)
         SettingsPage.Backup -> MaterialShapes.SoftBurst to (cs.secondaryContainer to cs.onSecondaryContainer)
+        SettingsPage.YouTube -> MaterialShapes.Puffy to (cs.primaryContainer to cs.onPrimaryContainer)
+        SettingsPage.Downloads -> MaterialShapes.Arch to (cs.secondaryContainer to cs.onSecondaryContainer) // Bobbee+
         SettingsPage.Sound -> MaterialShapes.Pentagon to (cs.tertiaryContainer to cs.onTertiaryContainer)
         else -> MaterialShapes.Circle to (cs.surfaceContainerHighest to cs.onSurfaceVariant)
     }
@@ -404,6 +409,8 @@ fun SettingsPageScreen(page: SettingsPage, focus: String?) {
         SettingsPage.Names -> NamesSettings()
         SettingsPage.Effects -> EffectsSettings(focus)
         SettingsPage.Player -> PlayerSettings(focus)
+        SettingsPage.YouTube -> YouTubeSettings(focus)
+        SettingsPage.Downloads -> app.bobbee.music.download.DownloadSettingsPage(focus) // Bobbee+
         SettingsPage.Folders, SettingsPage.Sound -> {}
     }
 }

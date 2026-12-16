@@ -72,13 +72,14 @@ class PlaybackService : MediaLibraryService() {
             .setBitmapLoader(CacheBitmapLoader(ArtBitmapLoader(this)))
             .build()
         this.session = session
+        graph.player.sessionStarted()
         // The extra buttons follow the song's like, the shuffle and the repeat mode, and the setting for which show.
         buttons = graph.scope.launch {
             combine(graph.player.state, graph.history.meta, graph.settings.settings) { st, meta, s ->
                 NotificationControls.buttons(
                     s.notificationButtons,
                     liked = st.current?.let { meta[it.path]?.liked } == true,
-                    canLike = st.current?.let { !it.isExternal } == true,
+                    canLike = st.current?.let { !it.isExternal && !app.bobbee.music.online.Online.isOnline(it.path) } == true,
                     shuffled = st.shuffled,
                     repeat = st.repeatMode,
                 )
@@ -97,6 +98,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         buttons?.cancel()
+        (application as BobbeeApp).graph.player.sessionEnded()
         // The player belongs to the app, not the service, so it is not released here.
         session?.release()
         session = null
@@ -316,9 +318,9 @@ private class ArtBitmapLoader(private val context: Context) : BitmapLoader {
 /**
  * The player as the media session sees it: play and pause ease the volume, like the app's own buttons, and a new queue
  * from a controller goes through the hub, which keeps its own bookkeeping for it. A long queue is shown only in part
- * (see [SessionWindow]).
+ * (see [SessionWindow]), and a paused YouTube song that loses its network shows paused, not failed (see [QuietPlayer]).
  */
-private class FadingPlayer(private val hub: PlayerHub) : WindowedPlayer(hub.player) {
+private class FadingPlayer(private val hub: PlayerHub) : QuietPlayer(hub.player, hub::isQuietError) {
     override fun play() = hub.play()
     override fun pause() = hub.pause()
     override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) hub.play() else hub.pause()

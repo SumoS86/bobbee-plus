@@ -1,15 +1,13 @@
 package app.bobbee.music.data
 
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
-import androidx.datastore.preferences.core.stringPreferencesKey
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The name of the app this one grew out of, which its backups carry (see BackupJson.APPS). */
-private const val OLD_APP = "Lantern" // rename:keep
+internal const val OLD_APP = "Lantern" // rename:keep
 
 /**
  * A backup exactly as the old app's 0.9.5 wrote it (no hidden list, settings by their DataStore key names) still
@@ -42,6 +40,8 @@ class OldBackupTest {
         assertEquals("[00:01.00]Hello", d.ownLyrics.single().text)
         assertEquals("Loved", d.smartPlaylists.single().name)
         assertTrue(d.hidden.isEmpty())
+        // From before 0.12.1, when backups left out the YouTube page.
+        assertTrue(d.onlineTracks.isEmpty() && d.onlinePlays.isEmpty() && d.onlinePlaylists.isEmpty())
     }
 
     @Test fun `its settings come across`() {
@@ -54,18 +54,8 @@ class OldBackupTest {
         assertTrue(s.crossfade)
         assertEquals(6, s.fadeBetweenSeconds)
         assertTrue(s.lyricsOnline)
-        // The saved queue never comes from a backup, nor does the old YouTube page's setting.
+        assertTrue(s.pageYoutube)
+        // The saved queue never comes from a backup.
         assertTrue(p.asMap().keys.none { it.name.startsWith("queue_") })
-        assertTrue(p.asMap().keys.none { it.name == "page_youtube" })
-    }
-
-    @Test fun `a restore clears the old YouTube page's settings already in the store`() {
-        val p = mutablePreferencesOf(
-            stringPreferencesKey("youtube_quality") to "Best",
-            booleanPreferencesKey("page_youtube") to true,
-            stringPreferencesKey("theme_mode") to "Dark",
-        )
-        settingsFromJson(p, JSONObject())
-        assertEquals(setOf("theme_mode"), p.asMap().keys.map { it.name }.toSet())
     }
 }

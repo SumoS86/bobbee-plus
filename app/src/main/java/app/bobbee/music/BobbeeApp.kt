@@ -26,8 +26,10 @@ class AppGraph(context: Context) {
     val library = LibraryRepository(context, scope, settings, db)
     /** Songs and artists kept out of shuffle, mixes and suggestions. */
     val hidden = app.bobbee.music.data.HiddenRepository(db, scope)
+    /** The YouTube page's saved, queued and heard songs. */
+    val online = app.bobbee.music.online.OnlineLibrary(db.online(), db.onlinePlaylists(), scope)
     private val vibeNotes = app.bobbee.music.data.VibeNotes(context.filesDir)
-    val history = HistoryRepository(db, scope, library.library, hidden.hidden, takingOff = { paths, vibe ->
+    val history = HistoryRepository(db, scope, library.library, hidden.hidden, online.listened, takingOff = { paths, vibe ->
         if (settings.current().vibesInFiles) kotlinx.coroutines.withContext(Dispatchers.IO) { vibeNotes.takeOff(paths, vibe) }
     })
     /** Listening stats for Home, Stats and Recap. */
@@ -35,7 +37,7 @@ class AppGraph(context: Context) {
     val lyrics = app.bobbee.music.lyrics.LyricsRepository(context, db, settings)
     val keeping = app.bobbee.music.data.Keeping(context, db, settings)
     val fileTags = app.bobbee.music.data.FileTags(context, scope, db, settings, library, vibeNotes).also { it.start() }
-    val player = PlayerHub(context, scope, library.library, history, settings, lyrics, hidden.hidden)
+    val player = PlayerHub(context, scope, library.library, history, settings, lyrics, online, hidden.hidden)
     /** Gets artwork ready for scrolling, once there's something on screen (see MainActivity). */
     val artWarmer = app.bobbee.music.data.ArtWarmer(context, scope, library.library)
     val nowPlayingArt = app.bobbee.music.playback.NowPlayingArt(context, scope, player.state)
@@ -68,6 +70,7 @@ class BobbeeApp : Application(), SingletonImageLoader.Factory {
         graph = AppGraph(this)
         // Dates an edit changed and didn't get to put back (the app was stopped in between) go back now.
         graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.bobbee.music.data.TagWriter.replayDates(this@BobbeeApp) }
+        app.bobbee.music.download.Plus.start(this, graph) // Bobbee+
     }
 
     /**
@@ -80,6 +83,9 @@ class BobbeeApp : Application(), SingletonImageLoader.Factory {
             .components {
                 add(ArtKeyer())
                 add(ArtFetcher.Factory(context.applicationContext))
+                // Thumbnails of songs from the YouTube page (only while it's switched on).
+                add(app.bobbee.music.online.ThumbKeyer())
+                add(app.bobbee.music.online.ThumbFetcher.Factory())
             }
             .memoryCache { coil3.memory.MemoryCache.Builder().maxSizeBytes(artMemory(context)).build() }
             .diskCache {

@@ -145,7 +145,7 @@ fun SettingsOverview() {
                         Spacer(Modifier.height(16.dp))
                         GroupRow(
                             0, 1, SettingsPage.About.title,
-                            subtitle = "Bobbee $version · privacy and licences",
+                            subtitle = "Bobbee+ $version · privacy and licences",
                             leading = { CategoryTile(SettingsPage.About) },
                             onClick = { actions.go(SettingsPage.About.route) },
                         )
@@ -209,6 +209,8 @@ internal fun overviewStatus(page: SettingsPage, s: Settings, library: Library, i
         if (s.playerButtons.isEmpty()) "no buttons" else "${s.playerButtons.size} ${if (s.playerButtons.size == 1) "button" else "buttons"}",
     ).joinToString(" · ")
     SettingsPage.Lyrics -> if (s.lyricsOnline) "Online lookup on" else "Online lookup off"
+    SettingsPage.YouTube -> if (s.pageYoutube) "Page on · ${s.youtubeQuality.label} audio" else "Page off"
+    SettingsPage.Downloads -> app.bobbee.music.download.Plus.status() // Bobbee+
     SettingsPage.Library -> {
         val songs = if (indexer.scanning) "Indexing" else "${NumberFormat.getIntegerInstance().format(library.tracks.size)} songs"
         when (val n = s.excludedFolders.size) {
