@@ -113,7 +113,7 @@ object Meta {
 
     /**
      * The channel's name without " - Topic", "VEVO" or " Official". A run-together VEVO name stays as it is
-     * ("RickAstleyVEVO" is "RickAstley"): splitting it would mangle OneRepublic and McFly.
+     * ("MarlowReyesVEVO" is "MarlowReyes"): splitting it would mangle OneRepublic and McFly.
      */
     fun cleanUploader(name: String): String = UPLOADER_NOISE.replace(name, "").trim().ifEmpty { name }
 
