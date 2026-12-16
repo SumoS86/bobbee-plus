@@ -1,34 +1,53 @@
 <p align="center">
-  <img src="docs/images/plus-icon.png" width="112" alt="Bobbee+'s icon: the Bobbee bee in headphones, with a plus at its side">
+  <img src="docs/images/plus-icon.png" width="80" alt="Bobbee's smiling bee in headphones with a plus sign beside it">
 </p>
 
 <h1 align="center">Bobbee+</h1>
 
-<p align="center">Bobbee, with a YouTube page and downloads.</p>
+<p align="center">
+  <strong>Bobbee, with a YouTube tab and downloads.</strong><br>
+  Play the songs on your phone. Turn on YouTube if you want it.
+</p>
 
-<p align="center"><a href="#download"><b>Download</b></a> · Android 10 or newer · free and open source</p>
+<p align="center">
+  <a href="https://github.com/SumoS86/bobbee-plus/releases/latest/download/bobbee-plus.apk"><strong>Download Bobbee+ (APK)</strong></a> ·
+  <a href="#download">How to install</a><br>
+  <sub>Android 10 or newer · Free and open source</sub>
+</p>
 
-Bobbee+ is [Bobbee](https://github.com/SumoS86/bobbee), my player for the songs on your phone, with one more tab. You can look up a song on YouTube, play it in the same player as everything else, and save it as an ordinary file in your own music folder. The YouTube page is off when you install it, and before it turns on it tells you what it sends and asks if you're sure.
+<p align="center">Prefer a player without YouTube? <a href="https://github.com/SumoS86/bobbee">Try Bobbee</a></p>
 
 > Bobbee+ is unofficial and isn't affiliated with or endorsed by YouTube or Google. It can stop working whenever YouTube changes something. Use it at your own discretion, and only download what you have the right to keep.
 
 <p align="center">
-  <img src="docs/images/plus-home.jpg" width="200" alt="Home in deep red, with a fifth tab for the YouTube page">
-  <img src="docs/images/plus-player.jpg" width="200" alt="The player, coloured red from the cover of the song that's playing">
-  <img src="docs/images/plus-youtube-off.jpg" width="200" alt="The question asked before the YouTube page turns on, saying what is sent to YouTube and Google">
-  <img src="docs/images/plus-downloads.jpg" width="200" alt="Downloads settings: M4A, Opus, MP3 or FLAC, lyrics from LRCLIB, and Only on Wi-Fi">
+  <img src="docs/images/plus-home.jpg" width="23%" alt="Home in deep red with YouTube as the fifth tab">
+  <img src="docs/images/plus-player.jpg" width="23%" alt="The player takes its deep red colour from the cover of a tower against the moon">
+  <img src="docs/images/plus-youtube-off.jpg" width="23%" alt="A prompt explains what YouTube and Google receive before you choose whether to turn the page on">
+  <img src="docs/images/plus-downloads.jpg" width="23%" alt="Download settings for M4A, Opus, MP3 or FLAC, lyrics from LRCLIB and Wi-Fi only">
 </p>
 
-<p align="center"><sub>The pictures use a sample library: public-domain music, covers drawn for the occasion, and nobody's real listening.</sub></p>
+<p align="center"><sub>The sample library uses public-domain music, covers drawn for the occasion and nobody's real listening.</sub></p>
+
+<p align="center">
+  <a href="#which-one-do-you-want">Compare apps</a> ·
+  <a href="#what-the-youtube-page-is-like">YouTube</a> ·
+  <a href="#saving-songs">Saving songs</a> ·
+  <a href="#this-is-01">First release</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
+
+Bobbee+ is [Bobbee](https://github.com/SumoS86/bobbee), my player for the songs on your phone, with one more tab. You can look up a song on YouTube, play it in the same player as everything else, and save it as an ordinary file in your own music folder. The YouTube page is off when you install it, and before it turns on it tells you what it sends and asks if you're sure.
 
 ## Which one do you want?
 
 I wanted to keep YouTube separate, so nobody finds it in their music player without choosing it. That's why there are two apps.
 
 - **[Bobbee](https://github.com/SumoS86/bobbee)** plays the music on your phone and has no YouTube in it at all. Start here if you aren't sure.
-- **Bobbee+** is everything in Bobbee, plus what's on this page.
+- **Bobbee+** gives you the same player with an optional YouTube tab for searching, playing and saving songs.
 
-They're separate apps with their own data, so you can have both. To move from one to the other, make a backup in Settings → Backup and restore it in the other app. Your history, playlists and settings come across.
+They're separate apps with their own data, so you can have both. To move from one to the other, make a backup in **Settings → Backup** and restore it in the other app. Your history, playlists and settings come across.
+
+If you edit the same song in both apps at once, you can lose a tag change. Finish in one app before switching.
 
 ## What the YouTube page is like
 
@@ -53,9 +72,9 @@ Tap Download on a song and it's saved in your usual format, or tap Download as�
 
 ## Download
 
-**[⬇ Download the latest APK](https://github.com/SumoS86/bobbee-plus/releases/latest/download/bobbee-plus.apk)** (Android 10 or newer)
+**[Download Bobbee+ for Android](https://github.com/SumoS86/bobbee-plus/releases/latest/download/bobbee-plus.apk)** · Android 10 or newer
 
-1. Open the link on your phone.
+1. Tap the download link on your phone.
 2. Open the downloaded `bobbee-plus.apk`. If Android asks, allow your browser to install unknown apps.
 3. To update later, download from the same link and install over the old version. Your history, favourites, vibes, playlists and downloads stay.
 
@@ -66,6 +85,8 @@ Bobbee+ is signed with the same key as Bobbee. The certificate's SHA-256 fingerp
 ```
 51:03:A5:6D:78:FF:53:74:20:D4:C6:08:7C:34:BB:F5:C2:85:BB:86:9F:34:D6:D3:C6:08:91:15:E0:C0:19:F7
 ```
+
+To check a download, run `apksigner verify --print-certs bobbee-plus.apk`, or compare the APK's SHA-256 with the one in the release notes.
 
 ## This is 0.1
 
