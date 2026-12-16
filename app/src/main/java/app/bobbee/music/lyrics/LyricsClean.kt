@@ -92,7 +92,7 @@ object LyricsClean {
         var a = artist.trim().replace(topic, "")
         vevo.find(a)?.let { m ->
             a = a.substring(0, m.range.first)
-            // "RickAstleyVEVO" is "Rick Astley".
+            // "MarlowReyesVEVO" is "Marlow Reyes".
             if (' ' !in a) a = a.replace(camel, " ")
         }
         return a.split(otherArtists).firstOrNull { it.isNotBlank() }?.trim() ?: artist.trim()
